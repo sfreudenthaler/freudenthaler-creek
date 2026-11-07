@@ -55,7 +55,11 @@ class Epg(context: Context) {
         val slow = http.newBuilder().readTimeout(120, TimeUnit.SECONDS).build()
         try {
             fetch(slow, httpUrl) { body ->
-                val parser = Xml.newPullParser().apply { setInput(gunzipIfNeeded(body.byteStream()), null) }
+                val parser = Xml.newPullParser().apply {
+                    // Real feeds contain HTML entities like &nbsp;; relaxed mode keeps one bad entity from failing the whole guide.
+                    runCatching { setFeature("http://xmlpull.org/v1/doc/features.html#relaxed", true) }
+                    setInput(gunzipIfNeeded(body.byteStream()), null)
+                }
                 val db = helper.writableDatabase
                 db.beginTransaction()
                 try {

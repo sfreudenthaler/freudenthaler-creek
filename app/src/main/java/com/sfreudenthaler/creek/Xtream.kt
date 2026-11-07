@@ -52,7 +52,7 @@ data class Channel(
 class XtreamException(message: String, cause: Throwable? = null) : Exception(message, cause)
 
 object Http {
-    const val USER_AGENT = "FreudenthalerCreek/0.1"
+    const val USER_AGENT = "BonairTV/0.1"
 
     /**
      * The shared client. Sets the UA header and sane timeouts, and follows redirects including https to http.
