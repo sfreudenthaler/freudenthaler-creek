@@ -1,6 +1,25 @@
 package com.sfreudenthaler.creek
 
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import okhttp3.HttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.ResponseBody
+import org.json.JSONArray
+import org.json.JSONException
+import org.json.JSONObject
+import java.io.IOException
+import java.net.SocketTimeoutException
+import java.net.UnknownHostException
+import java.security.SecureRandom
+import java.security.cert.X509Certificate
+import java.util.concurrent.TimeUnit
+import javax.net.ssl.SSLContext
+import javax.net.ssl.SSLHandshakeException
+import javax.net.ssl.SSLPeerUnverifiedException
+import javax.net.ssl.X509TrustManager
 
 // CONTRACT (owner: data agent). Keep public signatures; add private helpers freely.
 
@@ -39,24 +58,152 @@ object Http {
      * The shared client. Sets the UA header and sane timeouts, and follows redirects including https to http.
      * When [insecureTls] is set it trusts any certificate and hostname.
      */
-    fun client(insecureTls: Boolean): OkHttpClient = TODO()
+    fun client(insecureTls: Boolean): OkHttpClient {
+        // No logging interceptor, ever: URLs carry credentials.
+        val b = OkHttpClient.Builder()
+            .addInterceptor { it.proceed(it.request().newBuilder().header("User-Agent", USER_AGENT).build()) }
+            .connectTimeout(15, TimeUnit.SECONDS)
+            .readTimeout(30, TimeUnit.SECONDS)
+            .followRedirects(true)
+            .followSslRedirects(true)
+        if (insecureTls) {
+            // User opted in ("Allow invalid certificates", off by default).
+            val trustAll = object : X509TrustManager {
+                override fun checkClientTrusted(chain: Array<X509Certificate>, authType: String) {}
+                override fun checkServerTrusted(chain: Array<X509Certificate>, authType: String) {}
+                override fun getAcceptedIssuers(): Array<X509Certificate> = emptyArray()
+            }
+            val ssl = SSLContext.getInstance("TLS").apply { init(null, arrayOf(trustAll), SecureRandom()) }
+            b.sslSocketFactory(ssl.socketFactory, trustAll).hostnameVerifier { _, _ -> true }
+        }
+        return b.build()
+    }
 }
 
 /** Normalizes a user-typed server URL: trim, default to https://, drop a trailing "/" and "player_api.php". */
-fun normalizeServer(input: String): String = TODO()
+fun normalizeServer(input: String): String {
+    var s = input.trim()
+    if ("://" !in s) s = "https://$s"
+    val i = s.indexOf("/player_api.php", ignoreCase = true)
+    if (i >= 0) s = s.substring(0, i)
+    return s.trimEnd('/')
+}
 
 /** API client. [account].server is already normalized. Suspend functions do their own IO on Dispatchers.IO. */
 class Xtream(val account: Account, private val http: OkHttpClient) {
     /** Throws XtreamException: invalid credentials, expired, "Account <status>", network or TLS. */
-    suspend fun login(): AccountInfo = TODO()
-    suspend fun categories(): List<Category> = TODO()
-    suspend fun channels(): List<Channel> = TODO()
+    suspend fun login(): AccountInfo = api(null) { parseAccountInfo(it, System.currentTimeMillis()) }
+    suspend fun categories(): List<Category> = api("get_live_categories", ::parseCategories)
+    suspend fun channels(): List<Channel> = api("get_live_streams", ::parseChannels)
+
     /** [ext] is "m3u8" or "ts". */
-    fun streamUrl(channel: Channel, ext: String): String = TODO()
-    fun xmltvUrl(): String = TODO()
+    fun streamUrl(channel: Channel, ext: String): String = base().newBuilder()
+        .addPathSegment("live")
+        .addPathSegment(account.username)
+        .addPathSegment(account.password)
+        .addPathSegment("${channel.id}.$ext")
+        .build().toString()
+
+    fun xmltvUrl(): String = base().newBuilder()
+        .addPathSegment("xmltv.php")
+        .addQueryParameter("username", account.username)
+        .addQueryParameter("password", account.password)
+        .build().toString()
+
+    private fun base(): HttpUrl = account.server.toHttpUrlOrNull() ?: throw XtreamException("Invalid server URL")
+
+    // Parsing runs on IO too: channel lists can be 10k+ entries.
+    private suspend fun <T> api(action: String?, parse: (String) -> T): T = withContext(Dispatchers.IO) {
+        val url = base().newBuilder()
+            .addPathSegment("player_api.php")
+            .addQueryParameter("username", account.username)
+            .addQueryParameter("password", account.password)
+            .apply { if (action != null) addQueryParameter("action", action) }
+            .build()
+        parse(fetch(http, url) { it.string() })
+    }
+}
+
+/** GETs [url] and hands the body to [read]. HTTP and IO failures become XtreamException with a safe message (no URL). */
+internal fun <T> fetch(http: OkHttpClient, url: HttpUrl, read: (ResponseBody) -> T): T = try {
+    http.newCall(Request.Builder().url(url).build()).execute().use { r ->
+        when (r.code) {
+            in 200..299 -> read(r.body)
+            401, 403 -> throw XtreamException("Invalid username or password")
+            else -> throw XtreamException("Server error ${r.code}")
+        }
+    }
+} catch (e: IOException) {
+    val msg = when (e) {
+        is SSLHandshakeException, is SSLPeerUnverifiedException ->
+            "Secure connection failed: the server's certificate isn't trusted. Turn on 'Allow invalid certificates' if you trust this server."
+        is UnknownHostException -> "Server not found"
+        is SocketTimeoutException -> "Server timed out"
+        else -> "Network error (${e.javaClass.simpleName})"
+    }
+    throw XtreamException(msg, e)
 }
 
 // Pure parsers, unit-tested.
-internal fun parseAccountInfo(body: String, nowMs: Long): AccountInfo = TODO()
-internal fun parseCategories(body: String): List<Category> = TODO()
-internal fun parseChannels(body: String): List<Channel> = TODO()
+internal fun parseAccountInfo(body: String, nowMs: Long): AccountInfo {
+    val user = try {
+        JSONObject(body).optJSONObject("user_info")
+    } catch (e: JSONException) {
+        null // blank, HTML, [] ...
+    }
+    if (user == null || user.optInt("auth") != 1) throw XtreamException("Invalid username or password")
+    val status = user.str("status").orEmpty()
+    if (!status.equals("Active", ignoreCase = true)) throw XtreamException("Account ${status.ifEmpty { "inactive" }}")
+    // Unix seconds; 0 treated as "never" too, since no real account expired in 1970.
+    val expiresAt = user.str("exp_date")?.toLongOrNull()?.takeIf { it > 0 }?.times(1000)
+    if (expiresAt != null && expiresAt < nowMs) throw XtreamException("Account expired")
+    val formats = user.optJSONArray("allowed_output_formats")
+    return AccountInfo(
+        status = status,
+        expiresAt = expiresAt,
+        maxConnections = user.optInt("max_connections", 1),
+        activeConnections = user.optInt("active_cons", 0),
+        formats = if (formats == null) emptyList() else List(formats.length()) { formats.optString(it) }.filter { it.isNotBlank() },
+    )
+}
+
+internal fun parseCategories(body: String): List<Category> = jsonArray(body).let { a ->
+    (0 until a.length()).mapNotNull { i ->
+        val o = a.optJSONObject(i) ?: return@mapNotNull null
+        val id = o.str("category_id") ?: return@mapNotNull null
+        Category(id, o.str("category_name") ?: id)
+    }
+}
+
+internal fun parseChannels(body: String): List<Channel> {
+    val a = jsonArray(body)
+    val out = ArrayList<Channel>(a.length())
+    for (i in 0 until a.length()) {
+        val o = a.optJSONObject(i) ?: continue
+        val id = o.str("stream_id")?.toIntOrNull() ?: continue
+        out += Channel(
+            id = id,
+            name = o.str("name").orEmpty(),
+            num = o.optInt("num", 0),
+            icon = o.str("stream_icon"),
+            epgId = o.str("epg_channel_id"),
+            categoryId = o.str("category_id"),
+        )
+    }
+    return out
+}
+
+/** Panels send [] , {}, false or HTML on error/empty; anything that isn't an array is an empty list. */
+private fun jsonArray(body: String): JSONArray = try {
+    JSONArray(body)
+} catch (e: JSONException) {
+    JSONArray()
+}
+
+/** String or number as a trimmed string; null for missing, JSON null, "" or "null". */
+private fun JSONObject.str(key: String): String? {
+    val v = opt(key)
+    if (v == null || v == JSONObject.NULL) return null
+    val s = v.toString().trim()
+    return if (s.isEmpty() || s == "null") null else s
+}
