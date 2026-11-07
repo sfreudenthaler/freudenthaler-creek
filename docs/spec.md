@@ -1,0 +1,168 @@
+# Freudenthaler Creek: spec
+
+A sideloaded Fire TV client for an Xtream Codes server. It covers live TV, an EPG guide, and multi-view (2×2 quad or picture-in-picture). There is no DVR or catch-up.
+
+Research behind the decisions is in [research/xtream.md](research/xtream.md) and [research/firetv.md](research/firetv.md).
+
+## Target
+
+- **Primary device:** Fire TV Stick 4K Max 2nd gen. It runs Fire OS 8 (API 30), has a MediaTek MT8696T and 2 GB RAM.
+- **SDK levels:** `minSdk 28` (Fire OS 7+), `targetSdk 34`, `compileSdk 37` (OkHttp 5.5 requires it).
+- **Unsupported:** Vega OS sticks (4K Select, HD 2nd gen, 4K 3rd gen) cannot install APKs.
+- **Server:** Xtream panel over HTTPS with username and password. The account allows 4 concurrent streams from 2 IPs.
+
+## Stack
+
+| Piece | Choice |
+|---|---|
+| Language/build | Kotlin 2.4.21 (AGP built-in Kotlin), AGP 9.5.1, Gradle wrapper 9.8.2, JDK 25 |
+| UI | Jetpack Compose (BOM 2026.09.00) + `androidx.tv:tv-material` 1.1.0, plain `LazyColumn`/`LazyRow` |
+| Playback | Media3 1.11.1: `exoplayer`, `exoplayer-hls`, `datasource-okhttp`, `ui` (PlayerView, SurfaceView) |
+| Network | OkHttp 5.5.1, one shared client (UA + TLS setting) used by API, Media3 and Coil |
+| JSON | Platform `org.json` (coerces string/int, which is what lenient Xtream parsing needs) |
+| EPG storage | Platform SQLite (`SQLiteOpenHelper`) |
+| Settings | Platform `SharedPreferences`; password encrypted with an Android Keystore AES-GCM key |
+| Images | Coil 3.6.3 (`coil-compose`, `coil-network-okhttp`) |
+| Tests | JUnit 4 on the JVM, plus `org.json` and `kxml2` test deps |
+
+Deliberately left out: DI framework, navigation library, Room, kotlinx.serialization, DataStore, and appcompat.
+
+Maven is not an option. The Android Gradle Plugin is the only maintained Android build. The old Maven plugin died in 2018 and can't handle AARs, Compose or D8/R8.
+
+## Screens and controls
+
+The Fire TV remote has D-pad, OK, Back, ☰ (Menu), Play/Pause, FF/RW and Home. It has **no number keys**, so there is no channel-number entry.
+
+### Login
+- Fields: server URL, username, password (masked), and an "Allow invalid certificates" toggle. The toggle lives here because a bad certificate would otherwise block the first login.
+- **Server URL normalization:** trim, default the scheme to `https://`, and strip a trailing `/` or `player_api.php`.
+- On success, the app saves the account and shows the guide.
+- On failure, it shows the server's reason: bad credentials, expired, banned, network, or TLS.
+
+### Guide (home screen)
+- **Left rail:** Settings, Search, Favorites, Recents, All, then server categories.
+- **Detail header** for the focused programme: title, time range and description.
+- **Grid:**
+  - A channel column (logo, name) and a timeline in 30-minute slots, with about 2.5 hours visible.
+  - The grid starts at now, rounded down to 30 minutes, and scrolls right to +36 hours.
+  - A vertical "now" line marks the current time.
+  - Cell width is proportional to duration.
+  - A channel with no EPG gets a single "No information" cell.
+- **Movement:**
+  - Focus is the app's own state (row, time), not automatic focus search.
+  - Left/right moves between programmes and scrolls time.
+  - Up/down changes rows and keeps the time position.
+  - Left at the first cell goes to the rail.
+- **Keys:**
+  - OK plays the focused channel. The zap list is the current category.
+  - ☰ opens the channel menu: Favorite on/off, Add to multi-view.
+- **Pick mode:** the same screen, reused to choose a channel for a multi-view tile. In pick mode OK returns the channel and the menu is hidden.
+- **Search:** typing filters all channels by name (case-insensitive substring), and the results show as a list.
+
+### Player
+- Full screen, with no transport controls.
+- **Banner:** shown for 4 s on start, on each zap, and on OK/Left/Right. It has the logo, name, current programme with a progress bar, and the next programme.
+- **Keys:**
+  - Up/Down zaps through the zap list and wraps around.
+  - ☰ opens a menu: Favorite on/off, Picture-in-picture, Add to multi-view.
+  - Back returns to the guide.
+- Each played channel is added to Recents (most recent first, max 20).
+
+### Multi-view
+`App.tiles` holds 4 slots that persist while the app runs. `App.layout` is `QUAD` or `PIP`.
+
+- **QUAD:**
+  - A 2×2 grid. Only the first `min(4, maxConnections)` tiles play; the others show "Connection limit".
+  - The D-pad moves focus between tiles.
+- **PIP:**
+  - `tiles[0]` fills the screen and `tiles[1]` is an inset in the bottom-right at about 30% width.
+  - The D-pad toggles focus between main and inset.
+- **Focus and audio:** the focused tile has a white border and the **only unmuted audio** (volume 0 on the rest).
+- **OK:**
+  - An empty tile opens the picker.
+  - A filled tile plays that channel full screen.
+- **☰** opens a menu: Change channel, Remove, Switch to PiP/Quad, and Swap (PiP only).
+- **Back** exits to the guide and keeps the tiles.
+- **Entry points:**
+  - Player ☰ → Picture-in-picture: sets `layout=PIP` and `tiles[0]=current`, opens the picker for `tiles[1]`, then shows multi-view.
+  - ☰ → Add to multi-view (from the guide or player): sets `layout=QUAD`, puts the channel in the first empty playable tile (or replaces the last one), then shows multi-view.
+- **Switching screens:** release every player before starting the next screen's players. Lingering connections count against the 4-stream limit.
+
+### Settings
+- Account status, expiry date, and connections (active/max).
+- Stream format: Auto, HLS or TS.
+- EPG time offset in hours, from -12 to +12.
+- "Allow invalid certificates" toggle, with a warning line.
+- Refresh guide now, showing when it was last refreshed.
+- Sign out, which clears the account, EPG and in-memory lists.
+
+## Data
+
+### Xtream API
+
+All requests go to `{server}/player_api.php?username=&password=[&action=]`.
+
+- **Login** (no action): the account is OK only if `user_info.auth == 1`, `status == "Active"`, and `exp_date` is blank or in the future.
+  - Read `max_connections`, `active_cons` and `allowed_output_formats`.
+  - A 401, an empty body, `[]` or HTML count as invalid credentials.
+- **Categories:** `get_live_categories` returns `category_id` and `category_name`.
+- **Channels:** `get_live_streams`, all of them in one call, grouped locally. Fields: `stream_id`, `name`, `stream_icon`, `epg_channel_id`, `category_id` and `num`.
+  - Numbers and IDs may arrive as strings, ints or null. Blank strings become null.
+- **Stream URL:** `{server}/live/{user}/{pass}/{stream_id}.{m3u8|ts}`, with the user and password URL-encoded.
+  - Auto mode tries `m3u8` first and falls back to `ts` once on a source error.
+  - If `allowed_output_formats` doesn't list `m3u8`, Auto uses `ts`.
+- **Guide:** `xmltv.php` is at `{server}/xmltv.php?username=&password=`.
+- **User agent:** the constant `FreudenthalerCreek/0.1`. Make it configurable only if the panel rejects it.
+- **Never log URLs.** The credentials are in the path.
+
+### EPG
+- `xmltv.php` is streamed through `XmlPullParser`.
+- Keep only `<programme>` elements whose `channel` is a known `epg_channel_id` and that overlap `[now-2h, now+36h]`.
+- On each refresh, replace the table in one transaction.
+- **Time format:** `yyyyMMddHHmmss ±HHMM`. A missing offset means UTC.
+- **Stored fields:** epoch milliseconds in UTC, title and description.
+- `Epg.offsetMs` (from the settings offset) is added to start and end on read.
+- **Refresh:** on launch when older than 12 hours, from Settings, and when the channel list changes after sign-in.
+- Index on `(epg_id, start)`.
+
+## Networking and security
+- `usesCleartextTraffic="true"`. Many panels redirect `/live` to plain HTTP, and logos are often HTTP.
+- "Allow invalid certificates" is **off by default**. When on, the shared OkHttp client trusts any certificate and hostname. It covers the API, streams and logos, because streams are often redirected to load-balancer hosts.
+- The password is encrypted with the Keystore. Nothing sensitive goes to logs.
+- No analytics and no third-party endpoints.
+
+## Code layout (`app/src/main/java/com/sfreudenthaler/creek/`)
+
+| File | Owner | Contents |
+|---|---|---|
+| `App.kt` | lead | App-wide state container, sign-in/load/EPG refresh glue, `MultiLayout` |
+| `Xtream.kt` | data | Models, `Http.client()`, `Xtream` API client, pure parse functions |
+| `Store.kt` | data | Prefs, Keystore password encryption, favorites/recents as Compose state |
+| `Epg.kt` | data | XMLTV pull parser, SQLite store and queries |
+| `Players.kt` | playback | `LivePlayer` (ExoPlayer + fallback/retry/mute/cap), `VideoSurface` |
+| `PlayerScreen.kt` | playback | Full-screen player, banner, zapping, player menu |
+| `MultiViewScreen.kt` | playback | Quad and PiP layouts, focus/audio, tile menu |
+| `MainActivity.kt` | ui | Navigation (`Screen` state), theme, Coil loader, startup |
+| `LoginScreen.kt` | ui | Login form |
+| `GuideScreen.kt` | ui | Rail, EPG grid, search, pick mode |
+| `Ui.kt` | ui | Shared `ActionMenu` and key helpers (`isOk`, `isMenu`) |
+| `SettingsScreen.kt` | ui | Settings |
+
+Tests live in `app/src/test/.../ParsingTest.kt` (data). They cover lenient account/channel parsing, the auth-valid rules, programme text that may be base64 or plain, XMLTV time parsing, and XMLTV window and channel filtering.
+
+## Multi-view performance plan
+- The research estimates 4×720p is realistic on the MT8696T and 4×1080p30 is plausible but unproven.
+- Background tiles use `setMaxVideoSize(1280,720)`, `setMaxVideoBitrate(3_000_000)` and smaller buffers. This only helps when HLS offers more than one variant.
+- Tiles start one at a time, about 300 ms apart.
+- The PiP inset's SurfaceView uses `setZOrderMediaOverlay(true)` so it draws above the main video.
+- If 4-up stutters on the device, the next step is an automatic tile-quality step-down. It is not built in v1.
+
+## Test on the real device and panel
+- Whether `/live` redirects, and HLS vs TS behaviour under Media3.
+- XMLTV size, and how many channels have an `epg_channel_id`.
+- Whether the EPG timezone is right, or the offset setting is needed.
+- 4-up decode smoothness and memory use.
+- How the panel reports going over the connection limit.
+
+## Build and sideload
+See the README.
