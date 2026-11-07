@@ -8,7 +8,7 @@
 
     <!-- Cleartext allowed: panels often redirect /live to plain HTTP and serve logos over HTTP. -->
     <application
-        android:label="Freudenthaler Creek"
+        android:label="BonairTV"
         android:icon="@drawable/icon"
         android:banner="@drawable/banner"
         android:largeHeap="true"

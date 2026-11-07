@@ -1,4 +1,4 @@
-# Freudenthaler Creek: spec
+# BonairTV: spec
 
 A sideloaded Fire TV client for an Xtream Codes server. It covers live TV, an EPG guide, and multi-view (2×2 quad or picture-in-picture). There is no DVR or catch-up.
 
@@ -112,7 +112,7 @@ All requests go to `{server}/player_api.php?username=&password=[&action=]`.
   - Auto mode tries `m3u8` first and falls back to `ts` once on a source error.
   - If `allowed_output_formats` doesn't list `m3u8`, Auto uses `ts`.
 - **Guide:** `xmltv.php` is at `{server}/xmltv.php?username=&password=`.
-- **User agent:** the constant `FreudenthalerCreek/0.1`. Make it configurable only if the panel rejects it.
+- **User agent:** the constant `BonairTV/0.1`. Make it configurable only if the panel rejects it.
 - **Never log URLs.** The credentials are in the path.
 
 ### EPG

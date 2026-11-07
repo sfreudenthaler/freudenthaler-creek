@@ -1,4 +1,4 @@
-# Freudenthaler Creek
+# BonairTV
 
 An Xtream Codes IPTV client for Amazon Fire TV. It has live TV, an EPG guide, and multi-view (2×2 quad, or picture-in-picture). It's a sideloaded APK; there's no store listing and no DVR.
 
@@ -56,7 +56,7 @@ adb connect <fire-tv-ip>:5555
 adb install -r app/build/outputs/apk/release/app-release.apk
 ```
 
-The app shows up under **Apps** on the Fire TV home screen as "Freudenthaler Creek".
+The app shows up under **Apps** on the Fire TV home screen as "BonairTV".
 
 ## Remote controls
 
