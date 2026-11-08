@@ -66,6 +66,26 @@ final class SmokeTests: XCTestCase {
         wait(for: [expectation(for: NSPredicate(format: "value == 'focused'"), evaluatedWith: names.element(boundBy: 2))], timeout: 3)
     }
 
+    /// Settings from the rail: Right on the EPG offset row adjusts it, and Sign out (confirmed) returns to the login form.
+    func testSettingsOffsetAndSignOut() {
+        let app = launch()
+        signIn(app)
+        remote.press(.left) // grid -> rail
+        focus(app.buttons["Settings"], by: .up)
+        remote.press(.select)
+        let offset = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'EPG time offset'")).firstMatch
+        focus(offset)
+        XCTAssertTrue(offset.label.contains("0 h"), offset.label)
+        remote.press(.right)
+        wait(for: [expectation(for: NSPredicate(format: "label CONTAINS '+1 h'"), evaluatedWith: offset)], timeout: 3)
+        remote.press(.left) // back to 0, so later runs start clean
+        focus(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Sign out'")).firstMatch)
+        remote.press(.select)
+        focus(app.buttons["Sign out"]) // the confirm menu's button (the row's label also has its detail line)
+        remote.press(.select)
+        XCTAssertTrue(app.textFields["Server URL"].waitForExistence(timeout: 5), "didn't return to the login form")
+    }
+
     /// Select on the guide plays the focused channel; Down zaps to the next one and the banner follows.
     func testZapFromGuide() {
         let app = launch()

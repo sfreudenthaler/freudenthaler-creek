@@ -116,7 +116,12 @@ struct RootView: View {
             )
 
         case .settings:
-            Text("TODO").onExitCommand(perform: pop)
+            SettingsScreen(app: app, onBack: pop, onSignedOut: {
+                guide = GuideState()
+                pick = GuideState()
+                loadError = nil
+                reset(.login)
+            })
         }
     }
 
