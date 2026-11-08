@@ -57,7 +57,9 @@ The Fire TV remote has D-pad, OK, Back, ☰ (Menu), Play/Pause, FF/RW and Home. 
   - OK plays the focused channel. The zap list is the current category.
   - ☰ opens the channel menu: Favorite on/off, Add to multi-view.
 - **Pick mode:** the same screen, reused to choose a channel for a multi-view tile. In pick mode OK returns the channel and the menu is hidden.
-- **Search:** typing filters all channels by name (case-insensitive substring), and the results show as a list.
+- **Search:** two sections of results.
+  - **Channels:** channel names containing the text (case-insensitive substring).
+  - **Shows:** current and upcoming programmes whose title or description contains the text (2+ characters, 300 ms debounce). Title matches come first, then soonest. Each row shows "On now / Today / Tomorrow / date", the time range and the channel. OK plays that channel.
 
 ### Player
 - Full screen, with no transport controls.

@@ -140,4 +140,12 @@ class ParsingTest {
         assertEquals(t("2024-11-07T18:30:00Z"), news.start)
         assertEquals(t("2024-11-07T19:00:00Z"), news.end)
     }
+
+    // --- guide search ---
+
+    @Test fun escapeLikeMakesWildcardsLiteral() {
+        assertEquals("bruins", escapeLike("bruins"))
+        assertEquals("50\\%\\_off", escapeLike("50%_off"))
+        assertEquals("a\\\\b", escapeLike("a\\b"))
+    }
 }
