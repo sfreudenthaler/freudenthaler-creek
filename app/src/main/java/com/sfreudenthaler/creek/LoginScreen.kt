@@ -85,7 +85,9 @@ fun LoginScreen(app: App, onSignedIn: () -> Unit) {
             error = "Enter the server URL, username and password."
             return
         }
+        // End the text session before leaving: a lingering one made the emulator's TV keyboard swallow D-pad keys.
         keyboard?.hide()
+        focusManager.clearFocus(force = true)
         busy = true
         error = null
         scope.launch {
@@ -106,7 +108,7 @@ fun LoginScreen(app: App, onSignedIn: () -> Unit) {
 
     Row(Modifier.fillMaxSize().padding(horizontal = 56.dp, vertical = 32.dp)) {
         Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.Center) {
-            Text("Freudenthaler Creek", style = MaterialTheme.typography.displaySmall, color = MaterialTheme.colorScheme.primary)
+            Text("BonairTV", style = MaterialTheme.typography.displaySmall, color = MaterialTheme.colorScheme.primary)
             Text(
                 "Sign in to your Xtream Codes server.",
                 style = MaterialTheme.typography.bodyLarge,
@@ -126,7 +128,7 @@ fun LoginScreen(app: App, onSignedIn: () -> Unit) {
                 )
                 Field(
                     "Password", pass, { pass = it }, Modifier,
-                    KeyboardType.Password, ImeAction.Done, onIme = { keyboard?.hide(); signInButton.requestFocus() },
+                    KeyboardType.Password, ImeAction.Done, onIme = { signIn() }, // Done = submit, the TV-keyboard norm
                     password = true,
                 )
                 ListItem(

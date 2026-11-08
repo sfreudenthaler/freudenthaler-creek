@@ -39,6 +39,37 @@ Run the unit tests with:
 ./gradlew :app:testDebugUnitTest
 ```
 
+## Test without a real server
+
+`tools/fake_xtream.py` is a fake Xtream panel. It serves 40 channels, a generated guide, and streams that redirect to public HLS test videos. The login is `demo` / `demo`.
+
+1. Start the fake server:
+
+```bash
+python3 tools/fake_xtream.py
+```
+
+2. Install the Android TV emulator image and create an emulator with the stick's screen and RAM:
+
+```bash
+sdkmanager --sdk_root=$ANDROID_HOME "emulator" "system-images;android-31;android-tv;arm64-v8a"
+echo no | avdmanager create avd -n bonair_tv -k "system-images;android-31;android-tv;arm64-v8a" -d tv_1080p
+```
+
+3. Start the emulator:
+
+```bash
+$ANDROID_HOME/emulator/emulator -avd bonair_tv
+```
+
+4. Install the debug build:
+
+```bash
+./gradlew :app:installDebug
+```
+
+5. In the app, sign in with server `http://10.0.2.2:8080` and `demo` / `demo`. Inside the emulator, `10.0.2.2` is the Mac.
+
 ## Sideload to the Fire TV
 
 1. On the Fire TV, open **Settings → My Fire TV → About**. Click the device name 7 times to unlock Developer Options.

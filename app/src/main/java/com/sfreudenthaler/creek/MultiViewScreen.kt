@@ -63,17 +63,17 @@ fun MultiViewScreen(
     val pip = app.layout == MultiLayout.PIP
     // PIP plays tiles 0-1 only; either way never more than the account allows.
     val playable = if (pip) minOf(2, app.maxTiles()) else app.maxTiles()
-    var focused by remember { mutableIntStateOf(0) }
+    // Focused tile lives in App, so it survives a trip to the picker or full screen.
     var menu by remember { mutableStateOf(false) }
     val focus = remember { FocusRequester() }
 
     // Focused tile gets the audio. Quad caps everything unfocused; PIP always caps the inset and never the main.
     // Reads state at call time, so it's safe from inside the delayed start below.
     fun tune(i: Int, p: LivePlayer) {
-        p.muted = i != focused
-        p.capped = if (app.layout == MultiLayout.PIP) i == 1 else i != focused
+        p.muted = i != app.multiFocus
+        p.capped = if (app.layout == MultiLayout.PIP) i == 1 else i != app.multiFocus
     }
-    LaunchedEffect(focused, pip) { players.forEachIndexed { i, p -> if (p != null) tune(i, p) } }
+    LaunchedEffect(app.multiFocus, pip) { players.forEachIndexed { i, p -> if (p != null) tune(i, p) } }
 
     for (i in 0 until 4) {
         val ch = app.tiles[i]
@@ -99,7 +99,7 @@ fun MultiViewScreen(
     BackHandler(enabled = !menu) { stopAll(); onBack() }
 
     val tile: @Composable (Int, Modifier, Boolean) -> Unit = { i, mod, inset ->
-        Tile(app.tiles[i], i < playable, i == focused, inset, mod) { player(i) }
+        Tile(app.tiles[i], i < playable, i == app.multiFocus, inset, mod) { player(i) }
     }
 
     Box(Modifier.fillMaxSize()) {
@@ -113,14 +113,14 @@ fun MultiViewScreen(
                     if (e.type != KeyEventType.KeyDown) return@onKeyEvent false
                     val dir = e.key in listOf(Key.DirectionUp, Key.DirectionDown, Key.DirectionLeft, Key.DirectionRight)
                     when {
-                        e.isOk() -> activate(focused)
+                        e.isOk() -> activate(app.multiFocus)
                         e.isMenu() -> menu = true
-                        pip && dir -> focused = 1 - focused
+                        pip && dir -> app.multiFocus = 1 - app.multiFocus
                         // 2x2: index = row * 2 + col. Edges just stay put (and still eat the key).
-                        e.key == Key.DirectionLeft -> if (focused % 2 == 1) focused--
-                        e.key == Key.DirectionRight -> if (focused % 2 == 0) focused++
-                        e.key == Key.DirectionUp -> if (focused >= 2) focused -= 2
-                        e.key == Key.DirectionDown -> if (focused < 2) focused += 2
+                        e.key == Key.DirectionLeft -> if (app.multiFocus % 2 == 1) app.multiFocus--
+                        e.key == Key.DirectionRight -> if (app.multiFocus % 2 == 0) app.multiFocus++
+                        e.key == Key.DirectionUp -> if (app.multiFocus >= 2) app.multiFocus -= 2
+                        e.key == Key.DirectionDown -> if (app.multiFocus < 2) app.multiFocus += 2
                         else -> return@onKeyEvent false
                     }
                     true
@@ -144,7 +144,7 @@ fun MultiViewScreen(
             }
         }
         if (menu) {
-            val i = focused
+            val i = app.multiFocus
             val ch = app.tiles[i]
             ActionMenu(
                 title = ch?.name ?: "Tile ${i + 1}",
@@ -155,7 +155,7 @@ fun MultiViewScreen(
                         add("Switch to quad" to { app.layout = MultiLayout.QUAD })
                         add("Swap" to { val a = app.tiles[0]; app.tiles[0] = app.tiles[1]; app.tiles[1] = a })
                     } else {
-                        add("Switch to picture-in-picture" to { app.layout = MultiLayout.PIP; if (focused > 1) focused = 0 })
+                        add("Switch to picture-in-picture" to { app.layout = MultiLayout.PIP; if (app.multiFocus > 1) app.multiFocus = 0 })
                     }
                 },
                 onDismiss = { menu = false },

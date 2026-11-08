@@ -37,6 +37,8 @@ class App(context: Context) {
     var layout by mutableStateOf(MultiLayout.QUAD)
     /** Multi-view slots. In PIP, [0] is main and [1] is the inset. */
     val tiles = mutableStateListOf<Channel?>(null, null, null, null)
+    /** Focused multi-view tile. Kept here so it survives a trip to the picker or full screen. */
+    var multiFocus by mutableIntStateOf(0)
 
     init {
         epg.offsetMs = store.epgOffsetHours * HOUR
@@ -120,12 +122,14 @@ class App(context: Context) {
         val n = maxTiles()
         val i = (0 until n).firstOrNull { tiles[it] == null } ?: (n - 1)
         tiles[i] = channel
+        multiFocus = i
     }
 
     /** Starts PiP with [main] full screen. The caller then picks the inset into tiles[1]. */
     fun startPip(main: Channel) {
         layout = MultiLayout.PIP
         tiles[0] = main
+        multiFocus = 0
     }
 
     companion object {
