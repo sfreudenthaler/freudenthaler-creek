@@ -34,6 +34,19 @@ nonisolated struct RetryPolicy: Equatable {
     }
 }
 
+/// Counts consecutive seconds spent waiting for data; fires once after more than 15 (a live stream can stall without
+/// ever failing), then starts over. Progress resets it.
+nonisolated struct StallWatch {
+    private var waited = 0
+
+    mutating func tick(waiting: Bool) -> Bool {
+        waited = waiting ? waited + 1 : 0
+        guard waited > 15 else { return false }
+        waited = 0
+        return true
+    }
+}
+
 /// One live HLS stream. Sends BonairTV's user agent, recovers from failures and stalls, and drops its stream
 /// completely on stop()/background() so it never holds one of the account's connections off screen.
 /// [multi] uses a smaller forward buffer, for multi-view tiles.
@@ -60,7 +73,9 @@ final class LivePlayer {
     }
 
     @ObservationIgnored private let multi: Bool
-    @ObservationIgnored private var policy = RetryPolicy()
+    @ObservationIgnored private(set) var policy = RetryPolicy()
+    /// The item whose failure was last counted: AVFoundation can report one failure twice (status + notification).
+    @ObservationIgnored private weak var lastFailed: AVPlayerItem?
     @ObservationIgnored private var url: URL?
     /// play() was called and stop()/background() hasn't been, i.e. this player is meant to be streaming.
     @ObservationIgnored private var playing = false
@@ -142,20 +157,19 @@ final class LivePlayer {
         failObserver = NotificationCenter.default.addObserver(
             forName: AVPlayerItem.failedToPlayToEndTimeNotification, object: item, queue: .main
         ) { [weak self] note in
+            let failedItem = note.object as? AVPlayerItem
             let code = (note.userInfo?[AVPlayerItemFailedToPlayToEndTimeErrorKey] as? NSError)?.code ?? 0
-            MainActor.assumeIsolated { self?.failed(code: code) }
+            MainActor.assumeIsolated { self?.failed(failedItem, code: code) }
         }
         // Review Focus 5: a live stream can stall without ever failing. Waiting over 15 s counts as an error.
         watchdog?.cancel()
         watchdog = Task { [weak self] in
-            var waited = 0
+            var watch = StallWatch()
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(1))
                 guard let self, !Task.isCancelled else { return }
-                waited = self.player.timeControlStatus == .waitingToPlayAtSpecifiedRate ? waited + 1 : 0
-                if waited > 15 {
-                    waited = 0
-                    self.failed(code: -1)
+                if watch.tick(waiting: self.player.timeControlStatus == .waitingToPlayAtSpecifiedRate) {
+                    self.failed(self.player.currentItem, code: -1)
                 }
             }
         }
@@ -165,13 +179,16 @@ final class LivePlayer {
         guard item === player.currentItem else { return }
         switch item.status {
         case .readyToPlay: policy.onReady()
-        case .failed: failed(code: (item.error as NSError?)?.code ?? 0)
+        case .failed: failed(item, code: (item.error as NSError?)?.code ?? 0)
         default: break
         }
     }
 
-    private func failed(code: Int) {
-        guard playing else { return }
+    /// Counts a failure of [item] once, and only while it's the current item.
+    func failed(_ item: AVPlayerItem?, code: Int) {
+        guard playing, let item, item === player.currentItem, item !== lastFailed else { return }
+        lastFailed = item
+        watchdog?.cancel() // a failed item that still reports "waiting" mustn't count again
         switch policy.onError() {
         case .reloadNow:
             load()

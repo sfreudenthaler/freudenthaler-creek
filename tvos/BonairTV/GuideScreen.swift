@@ -257,8 +257,16 @@ struct GuideScreen: View {
         .disabled(!railEnabled && showsGrid)
         .focusSection()
         .onChange(of: railFocus) { _, key in
+            guard let key else { return }
+            if restoreRail {
+                // Focus just came Left from the grid and landed on whichever item is beside it. Move it to the
+                // selected category instead of switching to that item (which would also reset the row).
+                restoreRail = false
+                if key != state.catKey { railFocus = state.catKey }
+                return
+            }
             // Moving through the rail switches category, like on Fire TV. Settings and Multi-view are actions.
-            if let key, key != SETTINGS, key != MULTI { select(key) }
+            if key != SETTINGS, key != MULTI { select(key) }
         }
     }
 
@@ -363,10 +371,6 @@ struct GuideScreen: View {
                     onFocus: { focused in
                         gridFocused = focused
                         if focused { railEnabled = true }
-                        if !focused && restoreRail {
-                            restoreRail = false
-                            railFocus = state.catKey
-                        }
                     },
                     onKey: { gridKey($0, list: list, base: base, maxStart: maxStart) }
                 )

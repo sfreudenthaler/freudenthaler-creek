@@ -48,6 +48,7 @@ struct RootView: View {
     @State private var loadError: String?
     @State private var guide = GuideState()
     @State private var pick = GuideState()
+    @Environment(\.scenePhase) private var phase
 
     init(app: AppModel) {
         self.app = app
@@ -61,6 +62,11 @@ struct RootView: View {
             screen
         }
         .task { if app.signedIn { load() } }
+        .onChange(of: phase) { _, p in
+            // tvOS resumes the app rather than relaunching it, so check the guide's age on every return.
+            // refreshEpg's 12-hour rule decides whether to download.
+            if p == .active, app.signedIn, !loading { Task { await app.refreshEpg() } }
+        }
     }
 
     @ViewBuilder private var screen: some View {

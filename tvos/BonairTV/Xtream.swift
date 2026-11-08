@@ -52,6 +52,7 @@ nonisolated enum Http {
         let c = URLSessionConfiguration.default
         c.httpAdditionalHeaders = ["User-Agent": userAgent]
         c.timeoutIntervalForRequest = 30
+        c.urlCache = nil // API URLs carry the password: nothing goes to the on-disk cache
         return URLSession(configuration: c, delegate: insecureTLS ? TrustAll() : nil, delegateQueue: nil)
     }
 }
@@ -218,5 +219,6 @@ private nonisolated func str(_ o: [String: Any], _ key: String) -> String? {
 /// Int from a number or numeric string (org.json optInt semantics), else [fallback].
 private nonisolated func int(_ o: [String: Any], _ key: String, _ fallback: Int) -> Int {
     guard let s = str(o, key) else { return fallback }
-    return Int(s) ?? Double(s).map { Int($0) } ?? fallback
+    // Int(exactly:) is nil for out-of-range values (e.g. 1e20) where Int(_:) would trap.
+    return Int(s) ?? Double(s).flatMap { Int(exactly: $0.rounded(.towardZero)) } ?? fallback
 }

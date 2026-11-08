@@ -110,6 +110,31 @@ final class SmokeTests: XCTestCase {
         XCTAssertEqual(main(), "Channel 2")
     }
 
+    /// Review fix: going Left into the rail and back keeps the category and row (the rail item the focus engine
+    /// lands on first must not switch category).
+    func testRailRoundTripKeepsPlace() {
+        let app = launch()
+        signIn(app)
+        for _ in 0..<3 { remote.press(.down) }
+        XCTAssertTrue(app.staticTexts["4  Channel 4"].waitForExistence(timeout: 3))
+        focus(app.buttons["All channels"], by: .left)
+        remote.press(.right)
+        XCTAssertTrue(app.staticTexts["4  Channel 4"].waitForExistence(timeout: 3), "lost the row going through the rail")
+    }
+
+    /// Review fix: browsing down the rail past an empty category keeps focus in the rail.
+    func testRailBrowsingKeepsFocus() {
+        let app = launch()
+        signIn(app)
+        focus(app.buttons["All channels"], by: .left)
+        focus(app.buttons["Favorites"], by: .up)
+        remote.press(.select) // an empty category: no grid to go to
+        remote.press(.down) // Recents, also empty
+        remote.press(.down) // All channels, which has a grid
+        sleep(1)
+        XCTAssertTrue(app.buttons["All channels"].hasFocus, "focus jumped out of the rail")
+    }
+
     /// Select on the guide plays the focused channel; Down zaps to the next one and the banner follows.
     func testZapFromGuide() {
         let app = launch()

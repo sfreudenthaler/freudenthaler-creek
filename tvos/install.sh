@@ -36,7 +36,10 @@ while IFS=$'\t' read -r id udid name; do
         -derivedDataPath build -allowProvisioningUpdates -allowProvisioningDeviceRegistration $action \
         < /dev/null > "$tmp/build.log" 2>&1 &&
         xcrun devicectl device install app --device "$id" "$app" < /dev/null > "$tmp/install.log" 2>&1; then
-        echo "$name: installed"
+        # Free-account signatures last 7 days; show when this one ends, so a reinstall is never a surprise.
+        expires=$(security cms -D -i "$app/embedded.mobileprovision" 2> /dev/null |
+            plutil -extract ExpirationDate raw -o - - 2> /dev/null || true)
+        echo "$name: installed (stops opening after ${expires:-an unknown date})"
         installed=$((installed + 1))
         action=build
     else

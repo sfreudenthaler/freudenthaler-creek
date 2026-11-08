@@ -200,3 +200,16 @@ private func tempDb() -> URL {
     #expect(epg.programmes(["a"], from: now, to: now + 3 * h).isEmpty)
     #expect(Epg(path: tempDb()).lastRefresh() == 0)
 }
+
+// Review fix: an out-of-range number from the panel must not crash the app.
+@Test func hugeNumbersFallBack() throws {
+    #expect(parseChannels(d(#"[{"num":1e20,"name":"Big","stream_id":5}]"#)).map(\.num) == [0])
+    let info = try parseAccountInfo(d(#"{"user_info":{"auth":1,"status":"Active","max_connections":"99999999999999999999"}}"#), nowMs: now)
+    #expect(info.maxConnections == 1)
+}
+
+// Review fix: API URLs carry the password, so nothing may be cached on disk.
+@Test func sessionsHaveNoDiskCache() {
+    #expect(Http.session(insecureTLS: false).configuration.urlCache == nil)
+    #expect(Http.session(insecureTLS: true).configuration.urlCache == nil)
+}
