@@ -32,4 +32,15 @@ final class SmokeTests: XCTestCase {
     func testSignInShowsGuide() {
         signIn(launch())
     }
+
+    /// Review Focus 3: Up/Down/Right never pull focus out of the grid; only Left at the first block reaches the rail.
+    func testGuideFocusStaysInGrid() {
+        let app = launch()
+        signIn(app)
+        let all = app.buttons["All channels"]
+        XCTAssertTrue(all.waitForExistence(timeout: 10))
+        for key: XCUIRemote.Button in [.down, .down, .down, .right, .right, .up] { remote.press(key) }
+        XCTAssertFalse(app.buttons.allElementsBoundByIndex.contains { $0.hasFocus }, "a rail button took focus from the grid")
+        focus(all, by: .left)
+    }
 }

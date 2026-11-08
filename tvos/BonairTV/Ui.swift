@@ -114,3 +114,148 @@ private enum LogoCache {
         return img
     }
 }
+
+// MARK: Siri Remote input
+
+enum RemoteKey { case up, down, left, right, select, menu }
+
+/// One focusable UIKit view that turns Siri Remote input into keys, for screens that own their focus state
+/// (guide grid, player, multi-view), the way the Fire TV screens read raw D-pad keys:
+/// - clickpad / arrow presses and touch-surface swipes → up/down/left/right
+/// - select → .select on release; holding select 0.5 s or pressing Play/Pause → .menu (the Fire TV ☰ button)
+/// - Back is passed on, so SwiftUI's onExitCommand handles it.
+/// Focus only leaves in a direction [canLeave] allows (e.g. Left from the first guide cell to the rail).
+/// SwiftUI owns focus placement and ignores UIKit focus requests, so a screen brings focus here by making
+/// this the only focusable view (see GuideScreen's railEnabled).
+struct RemoteInput: UIViewRepresentable {
+    var enabled = true
+    var canLeave: (RemoteKey) -> Bool = { _ in false }
+    var onFocus: (Bool) -> Void = { _ in }
+    let onKey: (RemoteKey) -> Void
+
+    func makeUIView(context: Context) -> RemoteInputView { RemoteInputView() }
+
+    func updateUIView(_ v: RemoteInputView, context: Context) {
+        v.onKey = onKey
+        v.canLeave = canLeave
+        v.onFocus = onFocus
+        v.enabled = enabled
+    }
+}
+
+final class RemoteInputView: UIView {
+    var onKey: (RemoteKey) -> Void = { _ in }
+    var canLeave: (RemoteKey) -> Bool = { _ in false }
+    var onFocus: (Bool) -> Void = { _ in }
+    var enabled = true {
+        didSet {
+            // Disabled while an action menu is up: let focus go to it.
+            if oldValue && !enabled && isFocused { setNeedsFocusUpdate() }
+        }
+    }
+
+    private var handled = Set<UIPress>()
+    private var longPress: Timer?
+    private var longFired = false
+    private var swipe = CGPoint.zero
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        let pan = UIPanGestureRecognizer(target: self, action: #selector(pan(_:)))
+        pan.allowedTouchTypes = [NSNumber(value: UITouch.TouchType.indirect.rawValue)]
+        addGestureRecognizer(pan)
+    }
+
+    required init?(coder: NSCoder) { fatalError("unused") }
+
+    override var canBecomeFocused: Bool { enabled }
+
+    override func shouldUpdateFocus(in context: UIFocusUpdateContext) -> Bool {
+        guard enabled, context.previouslyFocusedItem === self, context.nextFocusedItem != nil else { return true }
+        switch context.focusHeading {
+        case .left: return canLeave(.left)
+        case .right: return canLeave(.right)
+        case .up: return canLeave(.up)
+        case .down: return canLeave(.down)
+        default: return false
+        }
+    }
+
+    override func didUpdateFocus(in context: UIFocusUpdateContext, with coordinator: UIFocusAnimationCoordinator) {
+        if context.nextFocusedItem === self { onFocus(true) } else if context.previouslyFocusedItem === self { onFocus(false) }
+    }
+
+    override func pressesBegan(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
+        var rest = Set<UIPress>()
+        for p in presses {
+            switch p.type {
+            case .upArrow, .downArrow, .leftArrow, .rightArrow:
+                let k = Self.key(p.type)
+                // A direction we may leave in goes to the focus engine, which moves focus out.
+                if canLeave(k) { rest.insert(p) } else { handled.insert(p); onKey(k) }
+            case .select:
+                handled.insert(p)
+                longFired = false
+                longPress = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: false) { [weak self] _ in
+                    self?.longFired = true
+                    self?.onKey(.menu)
+                }
+            case .playPause:
+                handled.insert(p)
+                onKey(.menu)
+            default:
+                rest.insert(p) // Back, and anything else, goes up to SwiftUI
+            }
+        }
+        if !rest.isEmpty { super.pressesBegan(rest, with: event) }
+    }
+
+    override func pressesEnded(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
+        finish(presses, event, cancelled: false)
+    }
+
+    override func pressesCancelled(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
+        finish(presses, event, cancelled: true)
+    }
+
+    private func finish(_ presses: Set<UIPress>, _ event: UIPressesEvent?, cancelled: Bool) {
+        var rest = Set<UIPress>()
+        for p in presses {
+            guard handled.remove(p) != nil else { rest.insert(p); continue }
+            if p.type == .select {
+                longPress?.invalidate()
+                // Act on release, so the next screen never gets half a press.
+                if !longFired && !cancelled { onKey(.select) }
+            }
+        }
+        if rest.isEmpty { return }
+        if cancelled { super.pressesCancelled(rest, with: event) } else { super.pressesEnded(rest, with: event) }
+    }
+
+    /// Touch-surface swipes: one key per `step` of travel, so a long swipe moves several rows.
+    @objc private func pan(_ g: UIPanGestureRecognizer) {
+        if g.state == .began { swipe = .zero }
+        guard g.state == .changed else { return }
+        let t = g.translation(in: self)
+        g.setTranslation(.zero, in: self)
+        swipe.x += t.x
+        swipe.y += t.y
+        let step: CGFloat = 160 // ponytail: tuned by guess; adjust on a real Siri Remote
+        var k: RemoteKey?
+        if abs(swipe.y) >= step, abs(swipe.y) > abs(swipe.x) { k = swipe.y > 0 ? .down : .up }
+        if abs(swipe.x) >= step, abs(swipe.x) >= abs(swipe.y) { k = swipe.x > 0 ? .right : .left }
+        guard let k else { return }
+        swipe = .zero
+        // When we may leave in this direction, the focus engine is already moving focus with the same swipe.
+        if !canLeave(k) { onKey(k) }
+    }
+
+    private static func key(_ t: UIPress.PressType) -> RemoteKey {
+        switch t {
+        case .upArrow: .up
+        case .downArrow: .down
+        case .leftArrow: .left
+        default: .right
+        }
+    }
+}

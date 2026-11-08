@@ -9,7 +9,7 @@ enum MultiLayout { case quad, pip }
 /// ponytail: no DI framework or view models; this class is the single source of truth.
 @Observable
 final class AppModel {
-    static let hour: Int64 = 3_600_000
+    nonisolated static let hour: Int64 = 3_600_000
 
     let store: Store
     @ObservationIgnored let epg: Epg

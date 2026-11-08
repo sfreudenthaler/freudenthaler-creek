@@ -74,11 +74,25 @@ struct RootView: View {
             } else if let loadError {
                 LoadError(message: loadError, onRetry: load, onSettings: { push(.settings) })
             } else {
-                // Task 7 replaces this placeholder with the guide.
-                Text("\(app.channels.count) channels").accessibilityIdentifier("guide")
+                GuideScreen(
+                    app: app, state: guide,
+                    onPlay: { list, i in push(.player(zapList: list, index: i)) },
+                    onMulti: { push(.multi) },
+                    onSettings: { push(.settings) }
+                )
             }
 
-        case .player, .multi, .pick, .settings:
+        case .pick(let tile):
+            GuideScreen(
+                app: app, state: pick,
+                onPlay: { _, _ in }, onMulti: {}, onSettings: {},
+                pickMode: true,
+                onPick: { app.tiles[tile] = $0; pop() },
+                onBack: pop
+            )
+            .id("pick") // its own view identity, so focus and scroll state don't leak from the guide
+
+        case .player, .multi, .settings:
             Text("TODO").onExitCommand(perform: pop)
         }
     }
