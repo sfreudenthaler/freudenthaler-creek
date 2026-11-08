@@ -1,0 +1,262 @@
+import SwiftUI
+import UIKit
+
+// Port of Ui.kt plus the theme from MainActivity.kt: shared colours, the action menu, time labels and channel logos.
+
+/// CreekColors from the Fire TV app.
+enum Theme {
+    static let primary = Color(hex: 0x3FA7D6)
+    static let onPrimary = Color(hex: 0x00202E)
+    static let primaryContainer = Color(hex: 0x0D3B52)
+    static let onPrimaryContainer = Color(hex: 0xCDEBF9)
+    static let secondaryContainer = Color(hex: 0x1C2B34)
+    static let background = Color(hex: 0x080B0D)
+    static let surface = Color(hex: 0x11171B)
+    static let onSurface = Color(hex: 0xE3E8EC)
+    static let surfaceVariant = Color(hex: 0x1B242A)
+    static let onSurfaceVariant = Color(hex: 0xA3B0B9)
+    static let error = Color(hex: 0xFF8A80)
+    static let border = Color(hex: 0x3A4852)
+}
+
+extension Color {
+    init(hex: UInt32) {
+        self.init(red: Double(hex >> 16 & 0xFF) / 255, green: Double(hex >> 8 & 0xFF) / 255, blue: Double(hex & 0xFF) / 255)
+    }
+}
+
+struct MenuAction {
+    let label: String
+    let run: () -> Void
+}
+
+/// A modal list of actions over the current screen. Focus starts on the first action and stays inside;
+/// Back dismisses. Choosing an action runs it, then dismisses.
+struct ActionMenu: View {
+    let title: String
+    let actions: [MenuAction]
+    let onDismiss: () -> Void
+    @FocusState private var focused: Int?
+
+    var body: some View {
+        ZStack {
+            Color.black.opacity(0.65).ignoresSafeArea()
+            VStack(alignment: .leading, spacing: 12) {
+                Text(title)
+                    .font(.title3)
+                    .foregroundStyle(Theme.onSurface)
+                    .lineLimit(2)
+                    .padding(.horizontal, 24)
+                    .padding(.bottom, 12)
+                ForEach(actions.indices, id: \.self) { i in
+                    Button {
+                        actions[i].run()
+                        onDismiss()
+                    } label: {
+                        Text(actions[i].label).frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    .focused($focused, equals: i)
+                }
+            }
+            .padding(32)
+            .frame(width: 880)
+            .background(Theme.surface, in: RoundedRectangle(cornerRadius: 32))
+            .overlay(RoundedRectangle(cornerRadius: 32).stroke(Theme.border, lineWidth: 2))
+            .focusSection()
+        }
+        .onExitCommand(perform: onDismiss)
+        .defaultFocus($focused, 0)
+        .onAppear { focused = 0 }
+    }
+}
+
+private nonisolated let hhmmFormat: DateFormatter = {
+    let f = DateFormatter()
+    f.dateFormat = "HH:mm"
+    return f
+}()
+
+private nonisolated let dayFormat: DateFormatter = {
+    let f = DateFormatter()
+    f.dateFormat = "EEE d MMM"
+    return f
+}()
+
+nonisolated func hhmm(_ ms: Int64) -> String { hhmmFormat.string(from: Date(timeIntervalSince1970: Double(ms) / 1000)) }
+nonisolated func dayLabel(_ ms: Int64) -> String { dayFormat.string(from: Date(timeIntervalSince1970: Double(ms) / 1000)) }
+
+/// A channel logo loaded through the app's session, so the "Allow invalid certificates" setting applies to logos too.
+struct Logo: View {
+    let url: String?
+    let session: URLSession
+    @State private var image: UIImage?
+
+    var body: some View {
+        ZStack {
+            if let image { Image(uiImage: image).resizable().scaledToFit() }
+        }
+        .task(id: url) { image = await LogoCache.load(url, session) }
+    }
+}
+
+private enum LogoCache {
+    static let cache: NSCache<NSString, UIImage> = {
+        let c = NSCache<NSString, UIImage>()
+        c.countLimit = 600
+        return c
+    }()
+
+    static func load(_ url: String?, _ session: URLSession) async -> UIImage? {
+        guard let url, let u = URL(string: url), u.scheme?.hasPrefix("http") == true else { return nil }
+        if let hit = cache.object(forKey: url as NSString) { return hit }
+        guard let data = try? await fetch(session, u, timeout: 15), let img = UIImage(data: data) else { return nil }
+        cache.setObject(img, forKey: url as NSString)
+        return img
+    }
+}
+
+// MARK: Siri Remote input
+
+enum RemoteKey { case up, down, left, right, select, menu }
+
+/// One focusable UIKit view that turns Siri Remote input into keys, for screens that own their focus state
+/// (guide grid, player, multi-view), the way the Fire TV screens read raw D-pad keys:
+/// - clickpad / arrow presses and touch-surface swipes → up/down/left/right
+/// - select → .select on release; holding select 0.5 s or pressing Play/Pause → .menu (the Fire TV ☰ button)
+/// - Back is passed on, so SwiftUI's onExitCommand handles it.
+/// Focus only leaves in a direction [canLeave] allows (e.g. Left from the first guide cell to the rail).
+/// SwiftUI owns focus placement and ignores UIKit focus requests, so a screen brings focus here by making
+/// this the only focusable view (see GuideScreen's railEnabled). The focus engine also skips views covered by
+/// another UIKit view, so keep this above any video layer.
+struct RemoteInput: UIViewRepresentable {
+    var enabled = true
+    var canLeave: (RemoteKey) -> Bool = { _ in false }
+    var onFocus: (Bool) -> Void = { _ in }
+    let onKey: (RemoteKey) -> Void
+
+    func makeUIView(context: Context) -> RemoteInputView { RemoteInputView() }
+
+    func updateUIView(_ v: RemoteInputView, context: Context) {
+        v.onKey = onKey
+        v.canLeave = canLeave
+        v.onFocus = onFocus
+        v.enabled = enabled
+    }
+}
+
+final class RemoteInputView: UIView {
+    var onKey: (RemoteKey) -> Void = { _ in }
+    var canLeave: (RemoteKey) -> Bool = { _ in false }
+    var onFocus: (Bool) -> Void = { _ in }
+    var enabled = true {
+        didSet {
+            // Disabled while an action menu is up: let focus go to it.
+            if oldValue && !enabled && isFocused { setNeedsFocusUpdate() }
+        }
+    }
+
+    private var handled = Set<UIPress>()
+    private var longPress: Timer?
+    private var longFired = false
+    private var swipe = CGPoint.zero
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        let pan = UIPanGestureRecognizer(target: self, action: #selector(pan(_:)))
+        pan.allowedTouchTypes = [NSNumber(value: UITouch.TouchType.indirect.rawValue)]
+        addGestureRecognizer(pan)
+    }
+
+    required init?(coder: NSCoder) { fatalError("unused") }
+
+    override var canBecomeFocused: Bool { enabled }
+
+    override func shouldUpdateFocus(in context: UIFocusUpdateContext) -> Bool {
+        guard enabled, context.previouslyFocusedItem === self, context.nextFocusedItem != nil else { return true }
+        switch context.focusHeading {
+        case .left: return canLeave(.left)
+        case .right: return canLeave(.right)
+        case .up: return canLeave(.up)
+        case .down: return canLeave(.down)
+        default: return false
+        }
+    }
+
+    override func didUpdateFocus(in context: UIFocusUpdateContext, with coordinator: UIFocusAnimationCoordinator) {
+        if context.nextFocusedItem === self { onFocus(true) } else if context.previouslyFocusedItem === self { onFocus(false) }
+    }
+
+    override func pressesBegan(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
+        var rest = Set<UIPress>()
+        for p in presses {
+            switch p.type {
+            case .upArrow, .downArrow, .leftArrow, .rightArrow:
+                let k = Self.key(p.type)
+                // A direction we may leave in goes to the focus engine, which moves focus out.
+                if canLeave(k) { rest.insert(p) } else { handled.insert(p); onKey(k) }
+            case .select:
+                handled.insert(p)
+                longFired = false
+                longPress = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: false) { [weak self] _ in
+                    self?.longFired = true
+                    self?.onKey(.menu)
+                }
+            case .playPause:
+                handled.insert(p)
+                onKey(.menu)
+            default:
+                rest.insert(p) // Back, and anything else, goes up to SwiftUI
+            }
+        }
+        if !rest.isEmpty { super.pressesBegan(rest, with: event) }
+    }
+
+    override func pressesEnded(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
+        finish(presses, event, cancelled: false)
+    }
+
+    override func pressesCancelled(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
+        finish(presses, event, cancelled: true)
+    }
+
+    private func finish(_ presses: Set<UIPress>, _ event: UIPressesEvent?, cancelled: Bool) {
+        var rest = Set<UIPress>()
+        for p in presses {
+            guard handled.remove(p) != nil else { rest.insert(p); continue }
+            if p.type == .select {
+                longPress?.invalidate()
+                // Act on release, so the next screen never gets half a press.
+                if !longFired && !cancelled { onKey(.select) }
+            }
+        }
+        if rest.isEmpty { return }
+        if cancelled { super.pressesCancelled(rest, with: event) } else { super.pressesEnded(rest, with: event) }
+    }
+
+    /// Touch-surface swipes: one key per `step` of travel, so a long swipe moves several rows.
+    @objc private func pan(_ g: UIPanGestureRecognizer) {
+        if g.state == .began { swipe = .zero }
+        guard g.state == .changed else { return }
+        let t = g.translation(in: self)
+        g.setTranslation(.zero, in: self)
+        swipe.x += t.x
+        swipe.y += t.y
+        let step: CGFloat = 160 // ponytail: tuned by guess; adjust on a real Siri Remote
+        var k: RemoteKey?
+        if abs(swipe.y) >= step, abs(swipe.y) > abs(swipe.x) { k = swipe.y > 0 ? .down : .up }
+        if abs(swipe.x) >= step, abs(swipe.x) >= abs(swipe.y) { k = swipe.x > 0 ? .right : .left }
+        guard let k else { return }
+        swipe = .zero
+        // When we may leave in this direction, the focus engine is already moving focus with the same swipe.
+        if !canLeave(k) { onKey(k) }
+    }
+
+    private static func key(_ t: UIPress.PressType) -> RemoteKey {
+        switch t {
+        case .upArrow: .up
+        case .downArrow: .down
+        case .leftArrow: .left
+        default: .right
+        }
+    }
+}

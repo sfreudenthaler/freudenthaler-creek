@@ -1,0 +1,243 @@
+import AVFoundation
+import SwiftUI
+
+// Port of Players.kt: one live AVPlayer with recovery, and the surface it draws on.
+
+/// What to do after a playback failure. The first failure after play() reloads at once (Fire TV's one-shot
+/// HLS→TS fallback); then up to 5 retries with 2–16 s backoff; then give up and show an error.
+nonisolated struct RetryPolicy: Equatable {
+    enum Action: Equatable {
+        case reloadNow
+        case retry(after: TimeInterval)
+        case giveUp
+    }
+
+    private var retries = 0
+    private var reloaded = false
+
+    mutating func onError() -> Action {
+        if !reloaded {
+            reloaded = true
+            return .reloadNow
+        }
+        guard retries < 5 else { return .giveUp }
+        defer { retries += 1 }
+        return .retry(after: min(2 * pow(2, Double(retries)), 16))
+    }
+
+    /// Playback recovered: the backoff starts over.
+    mutating func onReady() { retries = 0 }
+
+    mutating func reset() {
+        retries = 0
+        reloaded = false
+    }
+}
+
+/// Counts consecutive seconds spent waiting for data; fires once after more than 15 (a live stream can stall without
+/// ever failing), then starts over. Progress resets it.
+nonisolated struct StallWatch {
+    private var waited = 0
+
+    mutating func tick(waiting: Bool) -> Bool {
+        waited = waiting ? waited + 1 : 0
+        guard waited > 15 else { return false }
+        waited = 0
+        return true
+    }
+}
+
+/// One live HLS stream. Sends BonairTV's user agent, recovers from failures and stalls, and drops its stream
+/// completely on stop()/background() so it never holds one of the account's connections off screen.
+/// [multi] uses a smaller forward buffer, for multi-view tiles.
+@Observable
+final class LivePlayer {
+    /// Created on first use: SwiftUI may build and discard LivePlayers when it re-creates a view's @State.
+    @ObservationIgnored private(set) lazy var player: AVPlayer = {
+        let p = AVPlayer()
+        p.preventsDisplaySleepDuringVideoPlayback = true
+        return p
+    }()
+
+    /// A user-facing error once retries are exhausted, or nil while OK.
+    private(set) var error: String?
+
+    var muted: Bool {
+        get { player.isMuted }
+        set { player.isMuted = newValue }
+    }
+
+    /// Caps video at 720p and 3 Mbps. Used for multi-view tiles that aren't focused.
+    var capped = false {
+        didSet { applyCap() }
+    }
+
+    @ObservationIgnored private let multi: Bool
+    @ObservationIgnored private(set) var policy = RetryPolicy()
+    /// The item whose failure was last counted: AVFoundation can report one failure twice (status + notification).
+    @ObservationIgnored private weak var lastFailed: AVPlayerItem?
+    @ObservationIgnored private var url: URL?
+    /// play() was called and stop()/background() hasn't been, i.e. this player is meant to be streaming.
+    @ObservationIgnored private var playing = false
+    @ObservationIgnored private var backgrounded = false
+    @ObservationIgnored private var retryTask: Task<Void, Never>?
+    @ObservationIgnored private var watchdog: Task<Void, Never>?
+    @ObservationIgnored private var statusObservation: NSKeyValueObservation?
+    @ObservationIgnored private var failObserver: NSObjectProtocol?
+
+    init(multi: Bool = false) {
+        self.multi = multi
+    }
+
+    func play(_ xtream: Xtream, _ channel: Channel) {
+        retryTask?.cancel()
+        error = nil
+        policy.reset()
+        playing = true
+        backgrounded = false
+        url = xtream.streamURL(channel)
+        load()
+    }
+
+    func stop() {
+        retryTask?.cancel()
+        error = nil
+        playing = false
+        backgrounded = false
+        unload()
+    }
+
+    /// The app left the screen (TV button, another app): drop the stream and its connection. resume() brings it back.
+    func background() {
+        guard playing else { return }
+        retryTask?.cancel()
+        unload()
+        playing = false
+        backgrounded = true
+    }
+
+    /// Back on screen after background(): rejoin the same stream at the live edge.
+    func resume() {
+        guard backgrounded else { return }
+        backgrounded = false
+        playing = true
+        policy.onReady()
+        load()
+    }
+
+    private func load() {
+        guard let url else { return }
+        let item = AVPlayerItem(asset: AVURLAsset(url: url, options: [AVURLAssetHTTPUserAgentKey: Http.userAgent]))
+        if multi { item.preferredForwardBufferDuration = 5 }
+        watch(item)
+        player.replaceCurrentItem(with: item)
+        applyCap()
+        player.play()
+    }
+
+    private func unload() {
+        statusObservation = nil
+        if let failObserver { NotificationCenter.default.removeObserver(failObserver) }
+        failObserver = nil
+        watchdog?.cancel()
+        player.replaceCurrentItem(with: nil)
+    }
+
+    private func applyCap() {
+        guard let item = player.currentItem else { return }
+        item.preferredMaximumResolution = capped ? CGSize(width: 1280, height: 720) : .zero
+        item.preferredPeakBitRate = capped ? 3_000_000 : 0
+    }
+
+    private func watch(_ item: AVPlayerItem) {
+        statusObservation = item.observe(\.status) { [weak self] item, _ in
+            Task { @MainActor in self?.statusChanged(item) }
+        }
+        if let failObserver { NotificationCenter.default.removeObserver(failObserver) }
+        failObserver = NotificationCenter.default.addObserver(
+            forName: AVPlayerItem.failedToPlayToEndTimeNotification, object: item, queue: .main
+        ) { [weak self] note in
+            let failedItem = note.object as? AVPlayerItem
+            let code = (note.userInfo?[AVPlayerItemFailedToPlayToEndTimeErrorKey] as? NSError)?.code ?? 0
+            MainActor.assumeIsolated { self?.failed(failedItem, code: code) }
+        }
+        // Review Focus 5: a live stream can stall without ever failing. Waiting over 15 s counts as an error.
+        watchdog?.cancel()
+        watchdog = Task { [weak self] in
+            var watch = StallWatch()
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(1))
+                guard let self, !Task.isCancelled else { return }
+                if watch.tick(waiting: self.player.timeControlStatus == .waitingToPlayAtSpecifiedRate) {
+                    self.failed(self.player.currentItem, code: -1)
+                }
+            }
+        }
+    }
+
+    private func statusChanged(_ item: AVPlayerItem) {
+        guard item === player.currentItem else { return }
+        switch item.status {
+        case .readyToPlay: policy.onReady()
+        case .failed: failed(item, code: (item.error as NSError?)?.code ?? 0)
+        default: break
+        }
+    }
+
+    /// Counts a failure of [item] once, and only while it's the current item.
+    func failed(_ item: AVPlayerItem?, code: Int) {
+        guard playing, let item, item === player.currentItem, item !== lastFailed else { return }
+        lastFailed = item
+        watchdog?.cancel() // a failed item that still reports "waiting" mustn't count again
+        switch policy.onError() {
+        case .reloadNow:
+            load()
+        case .retry(let seconds):
+            retryTask?.cancel()
+            retryTask = Task { [weak self] in
+                try? await Task.sleep(for: .seconds(seconds))
+                guard let self, !Task.isCancelled, self.playing else { return }
+                self.load()
+            }
+        case .giveUp:
+            unload()
+            // Never the error's description: it can carry the URL, which has the credentials in it.
+            error = "Stream unavailable (\(code))"
+        }
+    }
+}
+
+/// Full-bleed video for a LivePlayer, aspect-fit, no system controls. Like Fire TV's VideoSurface it is the one
+/// place every playing stream passes through, so it handles the app going to the background.
+struct VideoSurface: View {
+    let player: LivePlayer
+    @Environment(\.scenePhase) private var phase
+
+    var body: some View {
+        PlayerLayer(player: player.player)
+            .onChange(of: phase) { _, p in
+                if p == .background { player.background() } else if p == .active { player.resume() }
+            }
+    }
+}
+
+private struct PlayerLayer: UIViewRepresentable {
+    let player: AVPlayer
+
+    func makeUIView(context: Context) -> PlayerView {
+        let v = PlayerView()
+        v.backgroundColor = .black
+        v.playerLayer.videoGravity = .resizeAspect
+        v.playerLayer.player = player
+        return v
+    }
+
+    func updateUIView(_ v: PlayerView, context: Context) {
+        if v.playerLayer.player !== player { v.playerLayer.player = player }
+    }
+}
+
+final class PlayerView: UIView {
+    override class var layerClass: AnyClass { AVPlayerLayer.self }
+    var playerLayer: AVPlayerLayer { layer as! AVPlayerLayer }
+}
