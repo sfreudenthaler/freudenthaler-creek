@@ -114,6 +114,27 @@ class Epg(context: Context) {
         return out
     }
 
+    /**
+     * Programmes still to finish whose title or description contains [query], case-insensitive (ASCII).
+     * Title matches come first, then soonest. Needs 2+ characters. A blocking SQLite read.
+     */
+    fun search(query: String, now: Long, limit: Int = 100): List<Programme> {
+        val q = query.trim()
+        if (q.length < 2) return emptyList()
+        val like = "%${escapeLike(q)}%"
+        // ponytail: LIKE '%q%' scans the whole table (fine for ~100k rows behind a debounce). Switch to an FTS5 table if it lags.
+        val sql = "SELECT epg_id, start, stop, title, descr FROM programme " +
+            "WHERE stop > ? AND (title LIKE ? ESCAPE '\\' OR descr LIKE ? ESCAPE '\\') " +
+            "ORDER BY CASE WHEN title LIKE ? ESCAPE '\\' THEN 0 ELSE 1 END, start LIMIT $limit"
+        val out = ArrayList<Programme>()
+        helper.readableDatabase.rawQuery(sql, arrayOf((now - offsetMs).toString(), like, like, like)).use { c ->
+            while (c.moveToNext()) {
+                out += Programme(c.getString(0), c.getLong(1) + offsetMs, c.getLong(2) + offsetMs, c.getString(3).orEmpty(), c.getString(4).orEmpty())
+            }
+        }
+        return out
+    }
+
     fun clear() {
         helper.writableDatabase.delete("programme", null, null)
         prefs.edit().remove(LAST_REFRESH).apply()
@@ -132,6 +153,9 @@ private fun gunzipIfNeeded(raw: InputStream): InputStream {
     s.reset()
     return if (gz) GZIPInputStream(s, 64 * 1024) else s
 }
+
+/** Escapes LIKE wildcards so a typed "%" or "_" matches literally (used with ESCAPE '\'). */
+internal fun escapeLike(s: String): String = s.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
 
 /** Parses "yyyyMMddHHmmss +HHMM" into epoch ms. A missing offset means UTC. */
 internal fun parseXmltvTime(s: String): Long {

@@ -77,6 +77,7 @@ import kotlinx.coroutines.withContext
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+import java.time.temporal.ChronoUnit
 
 // CONTRACT (owner: ui agent).
 
@@ -166,6 +167,18 @@ fun GuideScreen(
     val results = remember(query, channels) {
         val q = query.trim()
         if (q.isEmpty()) emptyList() else channels.asSequence().filter { it.name.contains(q, ignoreCase = true) }.take(200).toList()
+    }
+    // Shows matching the query by title or description, each on the lowest-numbered channel carrying its EPG id.
+    // ponytail: SD/HD twins that share an EPG id list once; show every channel if that turns out to matter.
+    val byEpg = remember(channels) {
+        buildMap { channels.sortedBy { it.num }.forEach { c -> c.epgId?.let { putIfAbsent(it, c) } } }
+    }
+    var shows by remember { mutableStateOf<List<Pair<Programme, Channel>>>(emptyList()) }
+    LaunchedEffect(query, search, byEpg, app.epgVersion) {
+        if (!search) return@LaunchedEffect
+        delay(300) // debounce typing: each search scans the guide table
+        val found = withContext(Dispatchers.IO) { app.epg.search(query, System.currentTimeMillis()) }
+        shows = found.mapNotNull { p -> byEpg[p.epgId]?.let { p to it } }
     }
     val rail = remember(app.categories, pickMode) {
         buildList {
@@ -367,9 +380,18 @@ fun GuideScreen(
                     }
                 }
                 when {
-                    search -> SearchResults(query, results) { i ->
-                        if (pickMode) onPick(results[i]) else onPlay(results, i)
-                    }
+                    search -> SearchResults(
+                        query, results, shows, now,
+                        onChannel = { i -> if (pickMode) onPick(results[i]) else onPlay(results, i) },
+                        onShow = { ch ->
+                            val i = channels.indexOf(ch)
+                            when {
+                                pickMode -> onPick(ch)
+                                i >= 0 -> onPlay(channels, i) // zap from here through the full list
+                                else -> onPlay(listOf(ch), 0)
+                            }
+                        },
+                    )
                     list.isEmpty() -> Message(
                         when (catKey) {
                             FAV -> if (pickMode) "No favorites yet" else "No favorites yet — press ☰ on a channel"
@@ -584,7 +606,7 @@ private fun SearchField(query: String, onChange: (String) -> Unit, focus: FocusR
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search, autoCorrectEnabled = false, showKeyboardOnFocus = false),
             keyboardActions = KeyboardActions(onSearch = { onDone() }, onDone = { onDone() }),
             decorationBox = { inner ->
-                if (query.isEmpty()) Text("Channel name — press OK to type", fontSize = 18.sp, color = colors.onSurfaceVariant)
+                if (query.isEmpty()) Text("Channel or show — press OK to type", fontSize = 18.sp, color = colors.onSurfaceVariant)
                 inner()
             },
         )
@@ -592,25 +614,70 @@ private fun SearchField(query: String, onChange: (String) -> Unit, focus: FocusR
 }
 
 @Composable
-private fun SearchResults(query: String, results: List<Channel>, onChoose: (Int) -> Unit) {
+private fun SearchResults(
+    query: String,
+    channels: List<Channel>,
+    shows: List<Pair<Programme, Channel>>,
+    now: Long,
+    onChannel: (Int) -> Unit,
+    onShow: (Channel) -> Unit,
+) {
     when {
-        query.isBlank() -> Message("Type to search all channels")
-        results.isEmpty() -> Message("No matches")
+        query.isBlank() -> Message("Type to search channels and shows")
+        channels.isEmpty() && shows.isEmpty() -> Message("No matches")
         else -> LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            itemsIndexed(results) { i, ch ->
+            if (channels.isNotEmpty()) item { SectionHeader("Channels") }
+            itemsIndexed(channels) { i, ch ->
                 ListItem(
                     selected = false,
-                    onClick = { onChoose(i) },
+                    onClick = { onChannel(i) },
                     headlineContent = { Text(ch.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                    leadingContent = {
-                        AsyncImage(model = ch.icon, contentDescription = null, modifier = Modifier.size(40.dp, 30.dp), contentScale = ContentScale.Fit)
-                    },
+                    leadingContent = { Logo(ch) },
+                    trailingContent = { Text("${ch.num}") },
+                    scale = ListItemDefaults.scale(focusedScale = 1.01f),
+                )
+            }
+            if (shows.isNotEmpty()) item { SectionHeader("Shows") }
+            items(shows) { (p, ch) ->
+                ListItem(
+                    selected = false,
+                    onClick = { onShow(ch) },
+                    headlineContent = { Text(p.title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                    supportingContent = { Text("${showTime(p, now)} · ${ch.name}", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                    leadingContent = { Logo(ch) },
                     trailingContent = { Text("${ch.num}") },
                     scale = ListItemDefaults.scale(focusedScale = 1.01f),
                 )
             }
         }
     }
+}
+
+@Composable
+private fun SectionHeader(title: String) {
+    Text(
+        title,
+        style = MaterialTheme.typography.titleMedium,
+        color = MaterialTheme.colorScheme.primary,
+        modifier = Modifier.padding(start = 12.dp, top = 12.dp, bottom = 4.dp),
+    )
+}
+
+@Composable
+private fun Logo(ch: Channel) {
+    AsyncImage(model = ch.icon, contentDescription = null, modifier = Modifier.size(40.dp, 30.dp), contentScale = ContentScale.Fit)
+}
+
+/** "On now · 19:00–20:00", "Today 21:00–22:00", "Tomorrow 13:00–15:30", or "Mon 9 Nov 13:00–15:30". */
+private fun showTime(p: Programme, now: Long): String {
+    val range = "${hhmm(p.start)}–${hhmm(p.end)}"
+    if (p.start <= now) return "On now · $range"
+    val day = when (ChronoUnit.DAYS.between(zoned(now).toLocalDate(), zoned(p.start).toLocalDate())) {
+        0L -> "Today"
+        1L -> "Tomorrow"
+        else -> DAY.format(zoned(p.start))
+    }
+    return "$day $range"
 }
 
 @Composable

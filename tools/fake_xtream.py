@@ -21,7 +21,15 @@ STREAMS = [
     "https://demo.unified-streaming.com/k8s/features/stable/video/tears-of-steel/tears-of-steel.ism/.m3u8",
 ]
 CATEGORIES = [("1", "Sports"), ("2", "News"), (3, "Movies")]  # int id on purpose: real panels mix types
-SHOWS = ["Morning Show", "Live: Football", "Evening News", "Documentary", "Late Movie", "Highlights"]
+SHOWS = [  # (title, description); the Bruins pair mirrors a real search: one title match, one description-only match
+    ("Morning Show", "Coffee, weather and headlines."),
+    ("Live: Football", "Sunday football, live."),
+    ("Evening News", "The day's top stories."),
+    ("Documentary", "Life on a coral reef."),
+    ("NHL: Boston Bruins at Florida Panthers", "Hockey from Sunrise, Florida."),
+    ("Sports Tonight", "Scores and highlights, including the Bruins game."),
+    ("Late Movie", "A classic film."),
+]
 
 
 def channels():
@@ -50,9 +58,9 @@ def xmltv():
         n = c["num"]
         while t < now + 36 * 3600:
             dur = (30, 60, 90)[(t // 1800 + n) % 3] * 60
-            title = SHOWS[(t // 1800 + n) % len(SHOWS)]
+            title, desc = SHOWS[(t // 1800 + n) % len(SHOWS)]
             parts.append(f'<programme start="{fmt(t)}" stop="{fmt(t + dur)}" channel="{cid}">'
-                         f'<title lang="en">{title}</title><desc>{title} on {c["name"]}.</desc></programme>')
+                         f'<title lang="en">{title}</title><desc>{desc}</desc></programme>')
             t += dur
     parts.append("</tv>")
     return "".join(parts).encode()
