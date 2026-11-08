@@ -86,6 +86,30 @@ final class SmokeTests: XCTestCase {
         XCTAssertTrue(app.textFields["Server URL"].waitForExistence(timeout: 5), "didn't return to the login form")
     }
 
+    /// Player menu -> Picture-in-picture opens the picker for the inset; picking shows both, and Swap swaps them.
+    func testPipFromPlayer() {
+        let app = launch()
+        signIn(app)
+        remote.press(.select) // play Channel 1
+        XCTAssertTrue(app.staticTexts["bannerName"].waitForExistence(timeout: 10))
+        remote.press(.playPause)
+        focus(app.buttons["Picture-in-picture"])
+        remote.press(.select)
+        XCTAssertTrue(app.staticTexts["Pick a channel"].waitForExistence(timeout: 5), "picker didn't open")
+        remote.press(.down)
+        remote.press(.select) // Channel 2 into the inset
+        let names = app.staticTexts.matching(identifier: "tileName")
+        wait(for: [expectation(for: NSPredicate(format: "count == 2"), evaluatedWith: names)], timeout: 5)
+        // The main tile's label is bottom-left of the screen; the inset's is further right.
+        func main() -> String { names.allElementsBoundByIndex.min { $0.frame.minX < $1.frame.minX }!.label }
+        XCTAssertEqual(main(), "Channel 1")
+        remote.press(.playPause)
+        focus(app.buttons["Swap"])
+        remote.press(.select)
+        sleep(1)
+        XCTAssertEqual(main(), "Channel 2")
+    }
+
     /// Select on the guide plays the focused channel; Down zaps to the next one and the banner follows.
     func testZapFromGuide() {
         let app = launch()

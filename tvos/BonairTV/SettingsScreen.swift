@@ -77,7 +77,7 @@ struct SettingsScreen: View {
             HStack(spacing: 32) {
                 VStack(alignment: .leading, spacing: 6) {
                     Text(title)
-                    Text(detail).font(.callout).foregroundStyle(.secondary).lineLimit(2)
+                    Text(detail).font(.callout).foregroundStyle(.secondary).lineLimit(2).multilineTextAlignment(.leading)
                 }
                 Spacer()
                 if let value { Text(value) }
