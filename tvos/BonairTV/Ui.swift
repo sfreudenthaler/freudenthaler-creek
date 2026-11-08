@@ -126,7 +126,8 @@ enum RemoteKey { case up, down, left, right, select, menu }
 /// - Back is passed on, so SwiftUI's onExitCommand handles it.
 /// Focus only leaves in a direction [canLeave] allows (e.g. Left from the first guide cell to the rail).
 /// SwiftUI owns focus placement and ignores UIKit focus requests, so a screen brings focus here by making
-/// this the only focusable view (see GuideScreen's railEnabled).
+/// this the only focusable view (see GuideScreen's railEnabled). The focus engine also skips views covered by
+/// another UIKit view, so keep this above any video layer.
 struct RemoteInput: UIViewRepresentable {
     var enabled = true
     var canLeave: (RemoteKey) -> Bool = { _ in false }

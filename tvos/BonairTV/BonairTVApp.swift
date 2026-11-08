@@ -92,7 +92,16 @@ struct RootView: View {
             )
             .id("pick") // its own view identity, so focus and scroll state don't leak from the guide
 
-        case .player, .multi, .settings:
+        case .player(let list, let i):
+            PlayerScreen(
+                app: app, zapList: list, startIndex: i,
+                onBack: pop,
+                onPip: { ch in app.startPip(ch); playerToMulti(); push(.pick(tile: 1)) },
+                onMulti: { ch in app.addToMulti(ch); playerToMulti() }
+            )
+            .id(stack.count) // fresh player state per push
+
+        case .multi, .settings:
             Text("TODO").onExitCommand(perform: pop)
         }
     }

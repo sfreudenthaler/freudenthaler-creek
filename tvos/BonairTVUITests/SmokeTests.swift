@@ -43,4 +43,18 @@ final class SmokeTests: XCTestCase {
         XCTAssertFalse(app.buttons.allElementsBoundByIndex.contains { $0.hasFocus }, "a rail button took focus from the grid")
         focus(all, by: .left)
     }
+
+    /// Select on the guide plays the focused channel; Down zaps to the next one and the banner follows.
+    func testZapFromGuide() {
+        let app = launch()
+        signIn(app)
+        remote.press(.select)
+        let name = app.staticTexts["bannerName"]
+        XCTAssertTrue(name.waitForExistence(timeout: 10), "player banner never appeared")
+        XCTAssertEqual(name.label, "Channel 1")
+        remote.press(.down)
+        wait(for: [expectation(for: NSPredicate(format: "label == 'Channel 2'"), evaluatedWith: name)], timeout: 5)
+        remote.press(.menu)
+        XCTAssertTrue(app.descendants(matching: .any)["guide"].waitForExistence(timeout: 5), "Back didn't return to the guide")
+    }
 }
