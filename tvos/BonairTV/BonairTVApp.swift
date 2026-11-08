@@ -1,8 +1,144 @@
 import SwiftUI
 
+// Port of MainActivity.kt: navigation stack, startup load and EPG refresh.
+
 @main
 struct BonairTVApp: App {
+    @State private var app: AppModel
+
+    init() {
+        // ponytail: test hook. UI tests start from a signed-out app with no guide.
+        let reset = ProcessInfo.processInfo.arguments.contains("-resetForUITests")
+        if reset, let id = Bundle.main.bundleIdentifier { UserDefaults.standard.removePersistentDomain(forName: id) }
+        let app = AppModel()
+        if reset { app.signOut() }
+        _app = State(initialValue: app)
+    }
+
     var body: some Scene {
-        WindowGroup { Text("BonairTV") }
+        WindowGroup {
+            RootView(app: app).preferredColorScheme(.dark)
+        }
+    }
+}
+
+enum Screen: Equatable {
+    case login
+    case guide
+    case player(zapList: [Channel], index: Int)
+    case multi
+    case pick(tile: Int)
+    case settings
+}
+
+/// Guide position (category, row, time) that survives a trip to the player and back.
+@Observable
+final class GuideState {
+    var catKey = "all"
+    var row = 0
+    var focusTime: Int64 = nowMs()
+    var windowStart: Int64 = 0
+    var query = ""
+}
+
+struct RootView: View {
+    let app: AppModel
+    @State private var stack: [Screen]
+    @State private var loading: Bool // true from the first frame, so the guide never flashes empty
+    @State private var loadError: String?
+    @State private var guide = GuideState()
+    @State private var pick = GuideState()
+
+    init(app: AppModel) {
+        self.app = app
+        _stack = State(initialValue: [app.signedIn ? .guide : .login])
+        _loading = State(initialValue: app.signedIn)
+    }
+
+    var body: some View {
+        ZStack {
+            Theme.background.ignoresSafeArea()
+            screen
+        }
+        .task { if app.signedIn { load() } }
+    }
+
+    @ViewBuilder private var screen: some View {
+        switch stack.last ?? .login {
+        case .login:
+            LoginScreen(app: app, onSignedIn: { reset(.guide); load() })
+
+        case .guide:
+            if loading {
+                Loading()
+            } else if let loadError {
+                LoadError(message: loadError, onRetry: load, onSettings: { push(.settings) })
+            } else {
+                // Task 7 replaces this placeholder with the guide.
+                Text("\(app.channels.count) channels").accessibilityIdentifier("guide")
+            }
+
+        case .player, .multi, .pick, .settings:
+            Text("TODO").onExitCommand(perform: pop)
+        }
+    }
+
+    private func load() {
+        loading = true
+        loadError = nil
+        Task {
+            do {
+                try await app.load()
+            } catch is CancellationError {
+                return
+            } catch {
+                loadError = error.localizedDescription
+                loading = false
+                return
+            }
+            loading = false
+            await app.refreshEpg()
+        }
+    }
+
+    private func push(_ s: Screen) { stack.append(s) }
+    private func pop() { if stack.count > 1 { stack.removeLast() } }
+    private func reset(_ s: Screen) { stack = [s] }
+
+    /// Player -> Multi. If the player was opened from multi-view, go back to it instead of stacking a second one.
+    private func playerToMulti() {
+        stack.removeLast()
+        if stack.last != .multi { stack.append(.multi) }
+    }
+}
+
+private struct Loading: View {
+    var body: some View {
+        VStack(spacing: 32) {
+            ProgressView()
+            Text("Loading channels…").font(.title3)
+        }
+    }
+}
+
+private struct LoadError: View {
+    let message: String
+    let onRetry: () -> Void
+    let onSettings: () -> Void
+    @FocusState private var retryFocused: Bool
+
+    var body: some View {
+        VStack(spacing: 28) {
+            Text("Couldn't load channels").font(.title2)
+            Text(message).font(.title3).foregroundStyle(Theme.error).multilineTextAlignment(.center).frame(maxWidth: 1280)
+            Text("Press OK to retry").font(.callout).foregroundStyle(Theme.onSurfaceVariant)
+            // Settings is the way out for TLS or account problems (certificate toggle, sign out).
+            HStack(spacing: 32) {
+                Button("Retry", action: onRetry).focused($retryFocused)
+                Button("Settings", action: onSettings)
+            }
+        }
+        .padding(96)
+        .defaultFocus($retryFocused, true)
     }
 }
