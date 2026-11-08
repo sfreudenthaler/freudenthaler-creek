@@ -101,7 +101,21 @@ struct RootView: View {
             )
             .id(stack.count) // fresh player state per push
 
-        case .multi, .settings:
+        case .multi:
+            MultiViewScreen(
+                app: app,
+                onPick: { push(.pick(tile: $0)) },
+                onFullscreen: { ch in
+                    if let i = app.channels.firstIndex(of: ch) {
+                        push(.player(zapList: app.channels, index: i))
+                    } else {
+                        push(.player(zapList: [ch], index: 0))
+                    }
+                },
+                onBack: pop
+            )
+
+        case .settings:
             Text("TODO").onExitCommand(perform: pop)
         }
     }

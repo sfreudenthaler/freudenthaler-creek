@@ -44,6 +44,28 @@ final class SmokeTests: XCTestCase {
         focus(all, by: .left)
     }
 
+    /// Four "Add to multi-view"s from the guide fill the quad; all four play (the fake panel allows 4) and focus moves.
+    func testQuadPlaysFourAndFocusMoves() {
+        let app = launch()
+        signIn(app)
+        let names = app.staticTexts.matching(identifier: "tileName")
+        for row in 0..<4 {
+            if row > 0 {
+                remote.press(.menu) // back to the guide, which kept its row
+                XCTAssertTrue(app.descendants(matching: .any)["guide"].waitForExistence(timeout: 5))
+                remote.press(.down)
+            }
+            remote.press(.playPause) // the channel menu (Fire TV's ☰)
+            focus(app.buttons["Add to multi-view"])
+            remote.press(.select)
+            wait(for: [expectation(for: NSPredicate(format: "count == \(row + 1)"), evaluatedWith: names)], timeout: 5)
+        }
+        XCTAssertFalse(app.staticTexts["Connection limit"].exists)
+        XCTAssertEqual(names.element(boundBy: 3).value as? String, "focused") // the last one added
+        remote.press(.left)
+        wait(for: [expectation(for: NSPredicate(format: "value == 'focused'"), evaluatedWith: names.element(boundBy: 2))], timeout: 3)
+    }
+
     /// Select on the guide plays the focused channel; Down zaps to the next one and the banner follows.
     func testZapFromGuide() {
         let app = launch()
