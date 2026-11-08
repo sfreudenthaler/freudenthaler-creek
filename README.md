@@ -1,6 +1,6 @@
 # BonairTV
 
-An Xtream Codes IPTV client for Amazon Fire TV. It has live TV, an EPG guide, and multi-view (2×2 quad, or picture-in-picture). It's a sideloaded APK; there's no store listing and no DVR.
+An Xtream Codes IPTV client for Amazon Fire TV and Apple TV. It has live TV, an EPG guide, and multi-view (2×2 quad, or picture-in-picture). There's no store listing and no DVR. The Fire TV app is a sideloaded APK; the Apple TV app is installed from a Mac (see [Apple TV](#apple-tv)).
 
 [docs/spec.md](docs/spec.md) covers the design. The research behind it is in [docs/research/](docs/research/).
 
@@ -102,4 +102,62 @@ The app shows up under **Apps** on the Fire TV home screen as "BonairTV".
 | Multi-view | D-pad | Move focus; the focused tile plays sound |
 | Multi-view | OK | Watch the focused tile full screen, or pick a channel for an empty tile |
 | Multi-view | ☰ | Change channel, remove, switch Quad/PiP, or swap (PiP only) |
+| Anywhere | Back | Go back |
+
+## Apple TV
+
+The Apple TV app lives in [tvos/](tvos/). It has the same screens and features as the Fire TV app, with these differences:
+
+- **HLS only.** Apple's player can't play raw `.ts`, so there's no Stream format setting. If a stream fails it reloads once, then retries with backoff.
+- **Per Apple TV.** The account, favorites and recents are stored on each Apple TV. Syncing them would need iCloud, which needs a paid developer account.
+- **Allow invalid certificates** covers sign-in, the guide and logos. Video always checks certificates.
+
+### One-time setup on the Mac
+
+1. Install Xcode from the App Store, open it once, and accept the license. Under **Xcode → Settings → Components**, install **tvOS**.
+2. Under **Xcode → Settings → Accounts**, click **+** and sign in with your Apple ID. A free account works.
+3. Put your team ID in `tvos/Local.xcconfig` (it's git-ignored). The ID is shown under **Xcode → Settings → Accounts** when you select your team:
+
+```bash
+echo "DEVELOPMENT_TEAM = ABCDE12345" > tvos/Local.xcconfig
+```
+
+### Pair each Apple TV once
+
+1. On the Apple TV, open **Settings → Remotes and Devices → Remote App and Devices**.
+2. On the Mac, open Xcode's **Window → Devices and Simulators**. The Apple TV shows up under **Discovered**. Click **Pair** and type the code shown on the TV.
+
+### Install and reinstall
+
+```bash
+tvos/install.sh
+```
+
+It builds the app and installs it on every paired Apple TV that's awake. Apps signed with a free account stop opening after 7 days, so run it about once a week. An Apple TV that's asleep or off the network is skipped and listed.
+
+### Test without a real server
+
+Start `python3 tools/fake_xtream.py`, then run the unit and UI tests in the Apple TV simulator. The UI tests sign in to the fake server at `http://localhost:8080`.
+
+```bash
+xcodebuild test -project tvos/BonairTV.xcodeproj -scheme BonairTV -destination 'platform=tvOS Simulator,name=Apple TV 4K (3rd generation)'
+```
+
+To try the app yourself, open `tvos/BonairTV.xcodeproj` in Xcode and run it on the Apple TV simulator. Sign in with server `http://localhost:8080` and `demo` / `demo`. The Mac's arrow keys, Return and Escape act as the remote.
+
+### Siri Remote
+
+The Siri Remote has no ☰ button. Hold the clickpad down (or press Play/Pause) wherever the Fire TV app uses ☰.
+
+| Where | Button | Does |
+|---|---|---|
+| Guide | Clickpad / swipe | Move around the grid. Left from the first programme goes to the category rail |
+| Guide | Click | Play the channel |
+| Guide | Hold click, or Play/Pause | Favorite, or add to multi-view |
+| Player | Up/Down | Change channel |
+| Player | Click | Show the info banner |
+| Player | Hold click, or Play/Pause | Favorite, picture-in-picture, or add to multi-view |
+| Multi-view | Clickpad / swipe | Move focus; the focused tile plays sound |
+| Multi-view | Click | Watch the focused tile full screen, or pick a channel for an empty tile |
+| Multi-view | Hold click, or Play/Pause | Change channel, remove, switch Quad/PiP, or swap (PiP only) |
 | Anywhere | Back | Go back |
