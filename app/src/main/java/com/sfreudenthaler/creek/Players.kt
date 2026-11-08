@@ -11,6 +11,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
@@ -73,6 +75,9 @@ class LivePlayer(context: Context, http: OkHttpClient, multi: Boolean = false) {
     private var channel: Channel? = null
     private var format = "auto"
     private var ext = "m3u8"
+    /** play() was called and stop()/release() hasn't been, i.e. this player is meant to be streaming. */
+    private var playing = false
+    private var backgrounded = false
 
     init {
         exo.addListener(object : Player.Listener {
@@ -89,6 +94,8 @@ class LivePlayer(context: Context, http: OkHttpClient, multi: Boolean = false) {
         handler.removeCallbacks(retry)
         errorState = null
         retries = 0
+        playing = true
+        backgrounded = false
         this.xtream = xtream
         this.channel = channel
         this.format = format
@@ -98,12 +105,30 @@ class LivePlayer(context: Context, http: OkHttpClient, multi: Boolean = false) {
     fun stop() {
         handler.removeCallbacks(retry)
         errorState = null
+        playing = false
         exo.stop()
     }
 
     fun release() {
         handler.removeCallbacks(retry)
+        playing = false
         exo.release()
+    }
+
+    /** The app left the screen (Home, another app): drop the stream and its connection. [resume] brings it back. */
+    fun background() {
+        if (!playing) return
+        stop()
+        backgrounded = true
+    }
+
+    /** Back on screen after [background]: rejoin the same stream at the live edge. */
+    fun resume() {
+        if (!backgrounded) return
+        backgrounded = false
+        playing = true
+        retries = 0
+        load(ext)
     }
 
     private fun load(ext: String) {
@@ -141,6 +166,10 @@ class LivePlayer(context: Context, http: OkHttpClient, multi: Boolean = false) {
 @OptIn(UnstableApi::class)
 @Composable
 fun VideoSurface(player: LivePlayer, modifier: Modifier = Modifier, overlay: Boolean = false) {
+    // Every playing stream has a surface on screen, so this one place covers the player and every multi-view tile.
+    // Without it, Home mid-stream kept audio playing and held one of the account's connections.
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { player.background() }
+    LifecycleEventEffect(Lifecycle.Event.ON_START) { player.resume() }
     AndroidView(
         factory = { ctx ->
             PlayerView(ctx).apply {
