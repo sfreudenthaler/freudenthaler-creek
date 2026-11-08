@@ -11,8 +11,8 @@ android {
         applicationId = "com.sfreudenthaler.creek"
         minSdk = 28 // Fire OS 7+
         targetSdk = 34
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = 2
+        versionName = "1.0.0"
     }
 
     buildTypes {
