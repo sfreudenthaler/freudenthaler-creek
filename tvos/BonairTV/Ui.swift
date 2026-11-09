@@ -236,12 +236,13 @@ final class RemoteInputView: UIView {
     /// Touch-surface swipes: one key per `step` of travel, so a long swipe moves several rows.
     @objc private func pan(_ g: UIPanGestureRecognizer) {
         if g.state == .began { swipe = .zero }
-        guard g.state == .changed else { return }
+        // The remote's touches reach this view even while an action menu has focus: those swipes are the menu's.
+        guard enabled, g.state == .changed else { return }
         let t = g.translation(in: self)
         g.setTranslation(.zero, in: self)
         swipe.x += t.x
         swipe.y += t.y
-        let step: CGFloat = 160 // ponytail: tuned by guess; adjust on a real Siri Remote
+        let step: CGFloat = 240 // ponytail: 160 was twitchy on a real Siri Remote; 240 felt right in beta
         var k: RemoteKey?
         if abs(swipe.y) >= step, abs(swipe.y) > abs(swipe.x) { k = swipe.y > 0 ? .down : .up }
         if abs(swipe.x) >= step, abs(swipe.x) >= abs(swipe.y) { k = swipe.x > 0 ? .right : .left }
