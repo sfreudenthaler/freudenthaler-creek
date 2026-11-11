@@ -110,6 +110,35 @@ final class SmokeTests: XCTestCase {
         XCTAssertEqual(main(), "Channel 2")
     }
 
+    /// Beta bug: PiP tile menu -> Change channel left the remote dead. The picker must take focus, and picking must
+    /// come back to a multi-view that still answers the remote.
+    func testPipChangeChannel() {
+        let app = launch()
+        signIn(app)
+        remote.press(.select) // play Channel 1
+        XCTAssertTrue(app.staticTexts["bannerName"].waitForExistence(timeout: 10))
+        remote.press(.playPause)
+        focus(app.buttons["Picture-in-picture"])
+        remote.press(.select)
+        XCTAssertTrue(app.staticTexts["Pick a channel"].waitForExistence(timeout: 5))
+        remote.press(.down)
+        remote.press(.select) // Channel 2 into the inset
+        let names = app.staticTexts.matching(identifier: "tileName")
+        wait(for: [expectation(for: NSPredicate(format: "count == 2"), evaluatedWith: names)], timeout: 5)
+
+        remote.press(.select, forDuration: 1) // tile menu for the main tile, by holding the clickpad as on the TV
+        focus(app.buttons["Change channel"])
+        remote.press(.select)
+        XCTAssertTrue(app.staticTexts["Pick a channel"].waitForExistence(timeout: 5), "picker didn't open")
+        remote.press(.down) // the picker kept its row (Channel 2), so one down is Channel 3
+        remote.press(.select) // Channel 3 into the main tile
+        wait(for: [expectation(for: NSPredicate(format: "count == 2"), evaluatedWith: names)], timeout: 5)
+        XCTAssertTrue(names.allElementsBoundByIndex.contains { $0.label == "Channel 3" }, "the pick didn't land: \(names.allElementsBoundByIndex.map(\.label))")
+        remote.press(.right) // the remote still works: focus moves to the inset
+        wait(for: [expectation(for: NSPredicate(format: "label == 'Channel 2' AND value == 'focused'"),
+                               evaluatedWith: names.matching(NSPredicate(format: "label == 'Channel 2'")).firstMatch)], timeout: 3)
+    }
+
     /// Review fix: going Left into the rail and back keeps the category and row (the rail item the focus engine
     /// lands on first must not switch category).
     func testRailRoundTripKeepsPlace() {
