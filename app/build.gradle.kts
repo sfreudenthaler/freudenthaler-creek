@@ -9,7 +9,7 @@ android {
 
     defaultConfig {
         applicationId = "com.sfreudenthaler.creek"
-        minSdk = 28 // Fire OS 7+
+        minSdk = 25 // Fire OS 6+ (Fire TV Stick 4K 1st gen, 2018)
         targetSdk = 34
         versionCode = 3
         versionName = "1.1.0"
@@ -26,12 +26,15 @@ android {
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
+        isCoreLibraryDesugaringEnabled = true // java.time on Fire OS 6 (API 25); it's built in from API 26
     }
 
     buildFeatures { compose = true }
 }
 
 dependencies {
+    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.5")
+
     val media3 = "1.11.1"
     val coil = "3.6.3"
 

@@ -7,7 +7,7 @@ Research behind the decisions is in [research/xtream.md](research/xtream.md) and
 ## Target
 
 - **Primary device:** Fire TV Stick 4K Max 2nd gen. It runs Fire OS 8 (API 30), has a MediaTek MT8696T and 2 GB RAM.
-- **SDK levels:** `minSdk 28` (Fire OS 7+), `targetSdk 34`, `compileSdk 37` (OkHttp 5.5 requires it).
+- **SDK levels:** `minSdk 25` (Fire OS 6+, with core library desugaring for `java.time`), `targetSdk 34`, `compileSdk 37` (OkHttp 5.5 requires it).
 - **Unsupported:** Vega OS sticks (4K Select, HD 2nd gen, 4K 3rd gen) cannot install APKs.
 - **Server:** Xtream panel over HTTPS with username and password. The account allows 4 concurrent streams from 2 IPs.
 

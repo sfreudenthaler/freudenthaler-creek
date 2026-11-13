@@ -1,13 +1,13 @@
 package com.sfreudenthaler.creek
 
 import android.content.Context
+import android.util.Base64
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import java.security.KeyStore
-import java.util.Base64
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
@@ -78,12 +78,12 @@ class Store(context: Context) {
     private fun encrypt(plain: String): String {
         val c = Cipher.getInstance(AES_GCM)
         c.init(Cipher.ENCRYPT_MODE, key())
-        return Base64.getEncoder().encodeToString(c.iv + c.doFinal(plain.toByteArray()))
+        return Base64.encodeToString(c.iv + c.doFinal(plain.toByteArray()), Base64.NO_WRAP)
     }
 
     /** Null when the key is gone (app data restored, Keystore wiped) or the blob is corrupt: the user signs in again. */
     private fun decrypt(blob: String): String? = try {
-        val b = Base64.getDecoder().decode(blob)
+        val b = Base64.decode(blob, Base64.DEFAULT) // android.util: java.util.Base64 needs API 26; same alphabet, so old saves decode
         val c = Cipher.getInstance(AES_GCM)
         c.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, b, 0, IV_LEN))
         String(c.doFinal(b, IV_LEN, b.size - IV_LEN))
