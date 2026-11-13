@@ -13,7 +13,10 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusDirection
@@ -44,6 +47,12 @@ fun KeyEvent.isOk(): Boolean = key == Key.DirectionCenter || key == Key.Enter ||
 /** The ☰ button on the Fire TV remote. */
 fun KeyEvent.isMenu(): Boolean = key == Key.Menu
 
+/** OK held down: the first auto-repeat, which Android sends at the long-press timeout. */
+fun KeyEvent.isOkHold(): Boolean = isOk() && type == KeyEventType.KeyDown && nativeKeyEvent.repeatCount == 1
+
+/** ☰, or OK held for remotes without ☰ (most Android TV remotes, e.g. Bell Fibe). */
+fun KeyEvent.opensMenu(): Boolean = isMenu() || isOkHold()
+
 /** A modal list of actions over the current screen. D-pad and OK choose; Back dismisses. Choosing an action also dismisses. */
 @Composable
 fun ActionMenu(title: String, actions: List<Pair<String, () -> Unit>>, onDismiss: () -> Unit) {
@@ -53,6 +62,9 @@ fun ActionMenu(title: String, actions: List<Pair<String, () -> Unit>>, onDismiss
     val shape = RoundedCornerShape(16.dp)
     BackHandler(onBack = onDismiss)
     LaunchedEffect(Unit) { if (actions.isNotEmpty()) first.requestFocus() }
+    // When OK-hold opened the menu, that OK is still down: its repeats and release must not click the first item.
+    // Ignore OK until a fresh key press arrives.
+    var armed by remember { mutableStateOf(false) }
 
     Box(
         Modifier
@@ -61,6 +73,10 @@ fun ActionMenu(title: String, actions: List<Pair<String, () -> Unit>>, onDismiss
             // Move focus ourselves and swallow every other key, so nothing leaks to the screen underneath
             // (its zapping or grid handlers). Back is left alone for BackHandler; OK reaches the items.
             .onPreviewKeyEvent { e ->
+                if (!armed) {
+                    if (e.type == KeyEventType.KeyDown && e.nativeKeyEvent.repeatCount == 0) armed = true
+                    else if (e.isOk()) return@onPreviewKeyEvent true
+                }
                 when (e.key) {
                     Key.DirectionUp, Key.DirectionDown -> {
                         if (e.type == KeyEventType.KeyDown) {

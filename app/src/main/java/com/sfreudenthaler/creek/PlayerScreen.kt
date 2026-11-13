@@ -100,12 +100,13 @@ fun PlayerScreen(
                     if (e.type != KeyEventType.KeyDown) return@onKeyEvent false
                     val n = zapList.size
                     when {
-                        // Down = next in the list, matching the guide's top-to-bottom order.
-                        e.key == Key.DirectionDown -> index = (index + 1) % n
-                        e.key == Key.DirectionUp -> index = (index - 1 + n) % n
+                        // Down = next in the list, matching the guide's top-to-bottom order. CH+ goes up in channel number.
+                        e.key == Key.DirectionDown || e.key == Key.ChannelUp -> index = (index + 1) % n
+                        e.key == Key.DirectionUp || e.key == Key.ChannelDown -> index = (index - 1 + n) % n
+                        e.opensMenu() -> menu = true
+                        e.isOk() && e.nativeKeyEvent.repeatCount > 0 -> Unit // rest of a held OK
                         e.isOk() && player.error != null -> play()
                         e.isOk() || e.key == Key.DirectionLeft || e.key == Key.DirectionRight -> bannerTick++
-                        e.isMenu() -> menu = true
                         else -> return@onKeyEvent false
                     }
                     true

@@ -267,10 +267,14 @@ fun GuideScreen(
         val ch = list.getOrNull(i) ?: return false
         if (e.isOk()) {
             // Act on key-up after our own key-down, so the next screen never gets half a press.
-            if (e.type == KeyEventType.KeyDown) okDown = true
-            else if (okDown) {
-                okDown = false
-                if (pickMode) onPick(ch) else onPlay(list, i)
+            // Holding OK opens the menu instead (pick mode has none, so there the release still picks).
+            when {
+                e.isOkHold() && !pickMode -> { okDown = false; menuFor = ch }
+                e.type == KeyEventType.KeyDown -> if (e.nativeKeyEvent.repeatCount == 0) okDown = true
+                okDown -> {
+                    okDown = false
+                    if (pickMode) onPick(ch) else onPlay(list, i)
+                }
             }
             return true
         }

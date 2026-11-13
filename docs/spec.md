@@ -33,6 +33,8 @@ Maven is not an option. The Android Gradle Plugin is the only maintained Android
 
 The Fire TV remote has D-pad, OK, Back, ☰ (Menu), Play/Pause, FF/RW and Home. It has **no number keys**, so there is no channel-number entry.
 
+Most Android TV remotes (e.g. Bell Fibe) have no ☰, so **holding OK** opens the same menu everywhere ☰ does. In the guide and multi-view, OK acts on release, so a hold never also plays or opens the tile. The menu ignores the held OK that opened it. Remotes with **CH+ / CH−** change channel in the player.
+
 ### Login
 - Fields: server URL, username, password (masked), and an "Allow invalid certificates" toggle. The toggle lives here because a bad certificate would otherwise block the first login.
 - **Server URL normalization:** trim, default the scheme to `https://`, and strip a trailing `/` or `player_api.php`.
