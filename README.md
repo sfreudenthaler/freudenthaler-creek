@@ -91,17 +91,19 @@ The app shows up under **Apps** on the Fire TV home screen as "BonairTV".
 
 ## Remote controls
 
+Most Android TV remotes (Bell Fibe, Google TV, Shield) have no ☰ button. Hold OK wherever this table says ☰.
+
 | Where | Key | Does |
 |---|---|---|
 | Guide | D-pad | Move around the grid. Left from the first programme opens the category rail |
 | Guide | OK | Play the channel |
-| Guide | ☰ | Favorite, or add to multi-view |
-| Player | Up/Down | Change channel |
+| Guide | ☰ or hold OK | Favorite, or add to multi-view |
+| Player | Up/Down, or CH+/CH− | Change channel |
 | Player | OK | Show the info banner |
-| Player | ☰ | Favorite, picture-in-picture, or add to multi-view |
+| Player | ☰ or hold OK | Favorite, picture-in-picture, or add to multi-view |
 | Multi-view | D-pad | Move focus; the focused tile plays sound |
 | Multi-view | OK | Watch the focused tile full screen, or pick a channel for an empty tile |
-| Multi-view | ☰ | Change channel, remove, switch Quad/PiP, or swap (PiP only) |
+| Multi-view | ☰ or hold OK | Change channel, remove, switch Quad/PiP, or swap (PiP only) |
 | Anywhere | Back | Go back |
 
 ## Apple TV

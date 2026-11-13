@@ -65,6 +65,7 @@ fun MultiViewScreen(
     val playable = if (pip) minOf(2, app.maxTiles()) else app.maxTiles()
     // Focused tile lives in App, so it survives a trip to the picker or full screen.
     var menu by remember { mutableStateOf(false) }
+    var okDown by remember { mutableStateOf(false) }
     val focus = remember { FocusRequester() }
 
     // Focused tile gets the audio. Quad caps everything unfocused; PIP always caps the inset and never the main.
@@ -110,10 +111,18 @@ fun MultiViewScreen(
                 .focusRequester(focus)
                 .focusable()
                 .onKeyEvent { e ->
+                    if (e.isOk()) {
+                        // Release opens the tile, hold opens the menu: acting on key-down would open the tile before a hold registers.
+                        when {
+                            e.isOkHold() -> { okDown = false; menu = true }
+                            e.type == KeyEventType.KeyDown -> if (e.nativeKeyEvent.repeatCount == 0) okDown = true
+                            okDown -> { okDown = false; activate(app.multiFocus) }
+                        }
+                        return@onKeyEvent true
+                    }
                     if (e.type != KeyEventType.KeyDown) return@onKeyEvent false
                     val dir = e.key in listOf(Key.DirectionUp, Key.DirectionDown, Key.DirectionLeft, Key.DirectionRight)
                     when {
-                        e.isOk() -> activate(app.multiFocus)
                         e.isMenu() -> menu = true
                         pip && dir -> app.multiFocus = 1 - app.multiFocus
                         // 2x2: index = row * 2 + col. Edges just stay put (and still eat the key).

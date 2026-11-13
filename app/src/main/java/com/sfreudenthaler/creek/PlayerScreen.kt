@@ -50,7 +50,7 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
 /**
- * Full-screen player. Up/Down zaps through [zapList] and wraps around. The banner shows on start, on zap and on OK/Left/Right.
+ * Full-screen player. Up/Down (and CH+/CH−) zap through [zapList], or all channels if it holds just one, and wrap around. The banner shows on start, on zap and on OK/Left/Right.
  * The ☰ menu has Favorite, Picture-in-picture (calls [onPip] with the current channel) and Add to multi-view ([onMulti]).
  * Back calls [onBack]. Every played channel goes into recents.
  */
@@ -67,8 +67,14 @@ fun PlayerScreen(
     val player = remember { LivePlayer(context, app.http) }
     DisposableEffect(player) { onDispose { player.release() } }
 
-    var index by remember { mutableIntStateOf(startIndex) }
-    val ch = zapList[index]
+    // Opened from a one-channel list (a single favorite, one search match): zapping through it would go nowhere,
+    // so zap through all channels from that channel instead.
+    val list = remember(zapList) {
+        val start = zapList[startIndex]
+        if (zapList.size > 1 || app.channels.none { it.id == start.id }) zapList else app.channels
+    }
+    var index by remember { mutableIntStateOf(list.indexOfFirst { it.id == zapList[startIndex].id }.coerceAtLeast(0)) }
+    val ch = list[index]
     var bannerTick by remember { mutableIntStateOf(0) }
     var bannerVisible by remember { mutableStateOf(true) }
     var menu by remember { mutableStateOf(false) }
@@ -98,14 +104,15 @@ fun PlayerScreen(
                 .focusable()
                 .onKeyEvent { e ->
                     if (e.type != KeyEventType.KeyDown) return@onKeyEvent false
-                    val n = zapList.size
+                    val n = list.size
                     when {
-                        // Down = next in the list, matching the guide's top-to-bottom order.
-                        e.key == Key.DirectionDown -> index = (index + 1) % n
-                        e.key == Key.DirectionUp -> index = (index - 1 + n) % n
+                        // Down = next in the list, matching the guide's top-to-bottom order. CH+ goes up in channel number.
+                        e.key == Key.DirectionDown || e.key == Key.ChannelUp -> index = (index + 1) % n
+                        e.key == Key.DirectionUp || e.key == Key.ChannelDown -> index = (index - 1 + n) % n
+                        e.opensMenu() -> menu = true
+                        e.isOk() && e.nativeKeyEvent.repeatCount > 0 -> Unit // rest of a held OK
                         e.isOk() && player.error != null -> play()
                         e.isOk() || e.key == Key.DirectionLeft || e.key == Key.DirectionRight -> bannerTick++
-                        e.isMenu() -> menu = true
                         else -> return@onKeyEvent false
                     }
                     true
