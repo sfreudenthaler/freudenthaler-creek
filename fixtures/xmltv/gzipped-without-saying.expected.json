@@ -1,0 +1,30 @@
+{
+  "epgIds": [
+    "bbc1.uk"
+  ],
+  "from": 1731002400000,
+  "to": 1731009600000,
+  "programmes": [
+    {
+      "epgId": "bbc1.uk",
+      "start": 1731000600000,
+      "end": 1731004200000,
+      "title": "Overlaps from",
+      "description": ""
+    },
+    {
+      "epgId": "bbc1.uk",
+      "start": 1731004200000,
+      "end": 1731006000000,
+      "title": "News",
+      "description": "Tonight's & headlines"
+    },
+    {
+      "epgId": "bbc1.uk",
+      "start": 1731006000000,
+      "end": 1731009600000,
+      "title": "",
+      "description": ""
+    }
+  ]
+}

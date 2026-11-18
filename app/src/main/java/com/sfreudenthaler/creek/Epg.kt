@@ -55,11 +55,7 @@ class Epg(context: Context) {
         val slow = http.newBuilder().readTimeout(120, TimeUnit.SECONDS).build()
         try {
             fetch(slow, httpUrl) { body ->
-                val parser = Xml.newPullParser().apply {
-                    // Real feeds contain HTML entities like &nbsp;; relaxed mode keeps one bad entity from failing the whole guide.
-                    runCatching { setFeature("http://xmlpull.org/v1/doc/features.html#relaxed", true) }
-                    setInput(gunzipIfNeeded(body.byteStream()), null)
-                }
+                val parser = Xml.newPullParser().apply { setXmltvInput(body.byteStream()) }
                 val db = helper.writableDatabase
                 db.beginTransaction()
                 try {
@@ -146,6 +142,16 @@ class Epg(context: Context) {
 }
 
 /** Some panels serve raw .gz without Content-Encoding (OkHttp only unzips when the header is set). */
+/**
+ * Feeds a guide to the parser the way the app reads one, so the shared fixtures' tests read it the same way:
+ * gunzipped if it starts like gzip (panels don't always say), and relaxed, because real feeds contain HTML entities
+ * like &nbsp; and one bad entity mustn't fail the whole guide.
+ */
+internal fun XmlPullParser.setXmltvInput(raw: InputStream) {
+    runCatching { setFeature("http://xmlpull.org/v1/doc/features.html#relaxed", true) }
+    setInput(gunzipIfNeeded(raw), null)
+}
+
 private fun gunzipIfNeeded(raw: InputStream): InputStream {
     val s = BufferedInputStream(raw, 64 * 1024)
     s.mark(2)

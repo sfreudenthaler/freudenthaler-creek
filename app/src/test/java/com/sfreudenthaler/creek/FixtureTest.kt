@@ -10,7 +10,6 @@ import org.junit.Assert.fail
 import org.junit.Test
 import org.kxml2.io.KXmlParser
 import java.io.File
-import java.util.zip.GZIPInputStream
 
 /**
  * The shared fixtures in /fixtures (see its README): provider responses and guide files that the Apple app's
@@ -105,9 +104,9 @@ class FixtureTest {
             val want = JSONObject(expected.readText())
             val ids = want.getJSONArray("epgIds").let { a -> List(a.length()) { a.getString(it) }.toSet() }
             val out = ArrayList<Programme>()
-            val stream = if (input.name.endsWith(".gz")) GZIPInputStream(input.inputStream()) else input.inputStream()
-            stream.use {
-                val parser = KXmlParser().apply { setInput(it, null) }
+            input.inputStream().use {
+                // As the app reads a guide (Epg.refresh): the same setup, on kxml instead of Android's parser.
+                val parser = KXmlParser().apply { setXmltvInput(it) }
                 parseXmltv(parser, ids, want.getLong("from"), want.getLong("to")) { p -> out += p }
             }
             val programmes = want.getJSONArray("programmes").objects().map {

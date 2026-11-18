@@ -12,8 +12,13 @@ private let now: Int64 = 1_730_980_800_000 // 2024-11-07T12:00:00Z: the "now" ac
 /// (input, expected) for each case in a fixtures folder. An empty folder or a case without its expected file fails.
 private func cases(_ dir: String) -> [(input: URL, expected: URL)] {
     let folder = fixturesRoot.appending(path: dir)
-    let files = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
-    let inputs = files.filter { !$0.lastPathComponent.hasSuffix(".expected.json") }.sorted { $0.lastPathComponent < $1.lastPathComponent }
+    // Regular, visible files only, like the Android side (Gradle skips .DS_Store and friends): Finder leaves .DS_Store.
+    let files = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: [.isRegularFileKey],
+                                                               options: .skipsHiddenFiles)) ?? []
+    let inputs = files
+        .filter { (try? $0.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true }
+        .filter { !$0.lastPathComponent.hasSuffix(".expected.json") }
+        .sorted { $0.lastPathComponent < $1.lastPathComponent }
     if inputs.isEmpty { Issue.record("no cases in \(folder.path)") }
     return inputs.compactMap { input in
         let expected = folder.appending(path: "\(input.lastPathComponent.prefix { $0 != "." }).expected.json")
