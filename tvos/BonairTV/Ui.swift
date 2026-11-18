@@ -156,7 +156,7 @@ private enum LogoCache {
 
 // MARK: Siri Remote input
 
-enum RemoteKey { case up, down, left, right, select, menu }
+nonisolated enum RemoteKey { case up, down, left, right, select, menu }
 
 /// One focusable UIKit view that turns Siri Remote input into keys, for screens that own their focus state
 /// (guide grid, player, multi-view), the way the Fire TV screens read raw D-pad keys:
@@ -171,7 +171,53 @@ struct RemoteInput {
     var enabled = true
     var canLeave: (RemoteKey) -> Bool = { _ in false }
     var onFocus: (Bool) -> Void = { _ in }
+    // Mac only (tvOS's focus engine and remote cover these):
+    /// Called after focus leaves in a direction `canLeave` allowed.
+    var onLeave: (RemoteKey) -> Void = { _ in }
+    /// A click at a point in the view, from 0 to 1 on each axis with y growing down, and whether it was a right-click.
+    var onClick: (CGPoint, Bool) -> Void = { _, _ in }
+    /// Each change takes keyboard focus back to this view.
+    var takeFocus = 0
     let onKey: (RemoteKey) -> Void
+}
+
+/// The Mac's keys for the remote's buttons. Esc isn't here: it goes on to SwiftUI's onExitCommand, which is Back.
+nonisolated func remoteKey(keyCode: UInt16) -> RemoteKey? {
+    switch keyCode {
+    case 123: .left
+    case 124: .right
+    case 125: .down
+    case 126: .up
+    case 36, 76: .select // Return, keypad Enter
+    case 49: .menu // Space, like the remote's Play/Pause
+    default: nil
+    }
+}
+
+/// Turns trackpad and mouse-wheel scrolling into direction keys, the way RemoteInputView's pan turns swipes into them.
+/// Directions follow the content: content moving up (dy < 0) means going down the list, whatever the user's
+/// natural-scrolling setting, because scrollingDelta already accounts for it.
+nonisolated struct ScrollStepper {
+    var step: CGFloat = 120
+    private var travel = CGPoint.zero
+
+    mutating func reset() { travel = .zero }
+
+    /// A key once a precise (trackpad) scroll has travelled `step`; one key per notch for a mouse wheel.
+    mutating func feed(dx: CGFloat, dy: CGFloat, precise: Bool) -> RemoteKey? {
+        if !precise {
+            if dy != 0, abs(dy) >= abs(dx) { return dy > 0 ? .up : .down }
+            if dx != 0 { return dx > 0 ? .left : .right }
+            return nil
+        }
+        travel.x += dx
+        travel.y += dy
+        var k: RemoteKey?
+        if abs(travel.y) >= step, abs(travel.y) > abs(travel.x) { k = travel.y > 0 ? .up : .down }
+        if abs(travel.x) >= step, abs(travel.x) >= abs(travel.y) { k = travel.x > 0 ? .left : .right }
+        if k != nil { travel = .zero }
+        return k
+    }
 }
 
 #if os(tvOS)

@@ -69,15 +69,90 @@ extension RemoteInput: NSViewRepresentable {
         v.onKey = onKey
         v.canLeave = canLeave
         v.onFocus = onFocus
+        v.onLeave = onLeave
+        v.onClick = onClick
         v.enabled = enabled
+        v.takeFocus = takeFocus
     }
 }
 
-/// The Mac twin of tvOS's RemoteInputView: keyboard, trackpad and clicks become RemoteKeys.
+/// The Mac twin of tvOS's RemoteInputView: the keyboard, trackpad scrolling and clicks become the same RemoteKeys.
+/// - Arrows, Return and Space (see remoteKey) while it has keyboard focus. Unmapped keys, Esc included, go on.
+/// - Trackpad or mouse-wheel scrolling: a direction per step of travel. The glide after a flick is ignored,
+///   because each zap opens a provider stream.
+/// - Clicks are reported to the screen, which knows what's under the pointer. ⌃-click is a right-click.
+/// It takes keyboard focus when it appears, when re-enabled and when `takeFocus` changes, and gives it up when
+/// disabled (an action menu is up), so the menu can have it.
 final class RemoteInputView: NSView {
     var onKey: (RemoteKey) -> Void = { _ in }
     var canLeave: (RemoteKey) -> Bool = { _ in false }
     var onFocus: (Bool) -> Void = { _ in }
-    var enabled = true
+    var onLeave: (RemoteKey) -> Void = { _ in }
+    var onClick: (CGPoint, Bool) -> Void = { _, _ in }
+    var enabled = true {
+        didSet {
+            guard enabled != oldValue else { return }
+            if enabled { focus() } else if window?.firstResponder === self { window?.makeFirstResponder(nil) }
+        }
+    }
+    var takeFocus = 0 {
+        didSet { if takeFocus != oldValue { focus() } }
+    }
+
+    private var stepper = ScrollStepper()
+
+    override var isFlipped: Bool { true }
+    override var acceptsFirstResponder: Bool { enabled }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        focus()
+    }
+
+    private func focus() {
+        if enabled, let window, window.firstResponder !== self { window.makeFirstResponder(self) }
+    }
+
+    override func becomeFirstResponder() -> Bool {
+        onFocus(true)
+        return true
+    }
+
+    override func resignFirstResponder() -> Bool {
+        onFocus(false)
+        return true
+    }
+
+    override func keyDown(with e: NSEvent) {
+        guard enabled, let k = remoteKey(keyCode: e.keyCode) else { return super.keyDown(with: e) }
+        if e.isARepeat && (k == .select || k == .menu) { return } // holding Return or Space: once
+        send(k)
+    }
+
+    override func scrollWheel(with e: NSEvent) {
+        guard enabled, e.momentumPhase.isEmpty else { return }
+        if e.phase == .began { stepper.reset() }
+        if let k = stepper.feed(dx: e.scrollingDeltaX, dy: e.scrollingDeltaY, precise: e.hasPreciseScrollingDeltas) { send(k) }
+    }
+
+    /// A key for the screen, or, in a direction we may leave in, focus moves out (tvOS's focus engine does this).
+    private func send(_ k: RemoteKey) {
+        if canLeave(k) {
+            window?.makeFirstResponder(nil)
+            onLeave(k)
+        } else {
+            onKey(k)
+        }
+    }
+
+    override func mouseDown(with e: NSEvent) { click(e, right: e.modifierFlags.contains(.control)) }
+    override func rightMouseDown(with e: NSEvent) { click(e, right: true) }
+
+    private func click(_ e: NSEvent, right: Bool) {
+        guard enabled, bounds.width > 0, bounds.height > 0 else { return }
+        focus()
+        let p = convert(e.locationInWindow, from: nil)
+        onClick(CGPoint(x: p.x / bounds.width, y: p.y / bounds.height), right)
+    }
 }
 #endif
