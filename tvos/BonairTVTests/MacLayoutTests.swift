@@ -53,4 +53,37 @@ private struct Probe: NSViewRepresentable {
     #expect(key(36) != nil)
     #expect(activated == [1])
 }
+
+private func keyDown(_ code: UInt16) -> NSEvent {
+    NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0, context: nil,
+                     characters: "", charactersIgnoringModifiers: "", isARepeat: false, keyCode: code)!
+}
+
+/// Final review: Space in an open ☰ menu pressed the focused item (toggling a favourite, or "Change channel" stopping
+/// every stream). On tvOS Play/Pause does nothing in a menu or list, so Space does nothing in a list here.
+@MainActor @Test func spaceInAListDoesNothing() {
+    var activated: [Int] = []
+    let m = KeyListMonitor<Int>()
+    m.keys = [0, 1, 2]
+    m.getFocus = { 0 }
+    m.activate = { activated.append($0) }
+    #expect(m.handle(keyDown(49)) == nil) // swallowed, so the focused button never sees it
+    #expect(activated == [])
+}
+
+/// Final review: if search results shrink before SwiftUI clears the focus, Return indexed past the end and crashed.
+/// A focus that isn't one of the list's keys is left alone.
+@MainActor @Test func staleFocusIsLeftAlone() {
+    var activated: [Int] = []
+    var moved: [Int] = []
+    let m = KeyListMonitor<Int>()
+    m.keys = [0, 1, 2]
+    m.getFocus = { 5 }
+    m.setFocus = { moved.append($0) }
+    m.activate = { activated.append($0) }
+    #expect(m.handle(keyDown(36)) != nil)
+    #expect(m.handle(keyDown(125)) != nil)
+    #expect(activated == [])
+    #expect(moved == [])
+}
 #endif

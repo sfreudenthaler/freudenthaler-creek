@@ -58,8 +58,7 @@ struct MacWindow: NSViewRepresentable {
 }
 
 /// keyList on the Mac. It reads key events itself: SwiftUI's onKeyPress never sees the arrows or Return while a
-/// focusable list button has focus (found in Mac UI testing). Esc and Space are left alone (onExitCommand, and Space
-/// presses the focused button).
+/// focusable list button has focus (found in Mac UI testing). Esc is left alone (onExitCommand); Space is swallowed.
 struct KeyList<K: Hashable>: ViewModifier {
     let keys: [K]
     let focus: FocusState<K?>.Binding
@@ -102,7 +101,10 @@ final class KeyListMonitor<K: Hashable> {
 
     /// nil when the key was used; the event, to pass it on, otherwise.
     func handle(_ e: NSEvent) -> NSEvent? {
-        guard let current = getFocus(), e.modifierFlags.isDisjoint(with: [.command, .option, .control]) else { return e }
+        // A focus that isn't one of today's keys is stale (the list just changed): leave it alone.
+        guard let current = getFocus(), keys.contains(current), e.modifierFlags.isDisjoint(with: [.command, .option, .control]) else {
+            return e
+        }
         let d: MoveDirection
         switch remoteKey(keyCode: e.keyCode) {
         case .select:
@@ -112,7 +114,8 @@ final class KeyListMonitor<K: Hashable> {
         case .down: d = .down
         case .left: d = .left
         case .right: d = .right
-        case .menu, nil: return e
+        case .menu: return nil // Space: tvOS's Play/Pause does nothing in a list, and here it would press the focused button
+        case nil: return e
         }
         switch nextFocus(keys, from: current, d, horizontal: horizontal) {
         case .to(let k):
@@ -134,7 +137,7 @@ final class MacLifecycle {
     static let shared = MacLifecycle()
     private(set) var paused = false
     @ObservationIgnored private var reasons = PauseReasons()
-    @ObservationIgnored private var tokens: [NSObjectProtocol] = []
+    @ObservationIgnored private var observers: [AnyObject] = []
 
     init(workspace: NotificationCenter = NSWorkspace.shared.notificationCenter,
          distributed: NotificationCenter = DistributedNotificationCenter.default()) {
@@ -148,9 +151,12 @@ final class MacLifecycle {
         ]
         for (center, name, reason, on) in watch {
             // Both centres deliver on the main thread, where this was made.
-            tokens.append(center.addObserver(forName: name, object: nil, queue: nil) { [weak self] _ in
-                MainActor.assumeIsolated { self?.update(reason, on) }
-            })
+            let fire: () -> Void = { [weak self] in MainActor.assumeIsolated { self?.update(reason, on) } }
+            if let distributed = center as? DistributedNotificationCenter {
+                observers.append(DistributedObserver(distributed, name, block: fire))
+            } else { // NSWorkspace's centre, or a test's
+                observers.append(center.addObserver(forName: name, object: nil, queue: nil) { _ in fire() })
+            }
         }
     }
 
@@ -161,6 +167,25 @@ final class MacLifecycle {
         case nil: break
         }
     }
+}
+
+/// Calls `block` on a distributed notification, even while the app isn't in front: AppKit holds distributed
+/// notifications back from inactive apps by default, and a screen locked while BonairTV plays behind another app
+/// must still stop its streams.
+final class DistributedObserver: NSObject {
+    private let center: DistributedNotificationCenter
+    private let block: () -> Void
+
+    init(_ center: DistributedNotificationCenter, _ name: Notification.Name, block: @escaping () -> Void) {
+        self.center = center
+        self.block = block
+        super.init()
+        center.addObserver(self, selector: #selector(fire), name: name, object: nil, suspensionBehavior: .deliverImmediately)
+    }
+
+    deinit { center.removeObserver(self) }
+
+    @objc private func fire(_ n: Notification) { block() }
 }
 
 /// One window, and closing it quits: that stops every stream, which frees the provider's connection slots.

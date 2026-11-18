@@ -98,4 +98,24 @@ import Testing
     distributed.post(name: Notification.Name("com.apple.screenIsUnlocked"), object: nil)
     #expect(!life.paused)
 }
+
+/// Records how observers register, instead of delivering anything.
+private final class SpyCenter: DistributedNotificationCenter {
+    var behaviors: [DistributedNotificationCenter.SuspensionBehavior] = []
+    override func addObserver(_ observer: Any, selector: Selector, name: NSNotification.Name?, object: String?,
+                              suspensionBehavior: DistributedNotificationCenter.SuspensionBehavior) {
+        behaviors.append(suspensionBehavior)
+    }
+}
+
+/// Final review: AppKit holds distributed notifications back from an app that isn't in front ("NSApplication
+/// automatically suspends distributed notification delivery when the application is not active"), so the screen
+/// locking while BonairTV played behind another app went unnoticed. The lock and screensaver observers must ask for
+/// immediate delivery. (A process can't post itself a held-back notification, so this checks the registration.)
+@MainActor @Test func lockObserversDeliverWhileInBackground() {
+    let spy = SpyCenter()
+    let life = MacLifecycle(workspace: NotificationCenter(), distributed: spy)
+    #expect(spy.behaviors == Array(repeating: .deliverImmediately, count: 4))
+    withExtendedLifetime(life) {}
+}
 #endif

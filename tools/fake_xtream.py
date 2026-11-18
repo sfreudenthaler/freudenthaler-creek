@@ -21,6 +21,8 @@ STREAMS = [
     "https://demo.unified-streaming.com/k8s/features/stable/video/tears-of-steel/tears-of-steel.ism/.m3u8",
 ]
 CATEGORIES = [("1", "Sports"), ("2", "News"), (3, "Movies")]  # int id on purpose: real panels mix types
+# Channels go in the first three. Real panels have dozens of categories, so add empty ones until the rail scrolls.
+CATEGORIES += [(str(100 + i), f"More {i}") for i in range(1, 23)]
 SHOWS = [  # (title, description); the Bruins pair mirrors a real search: one title match, one description-only match
     ("Morning Show", "Coffee, weather and headlines."),
     ("Live: Football", "Sunday football, live."),

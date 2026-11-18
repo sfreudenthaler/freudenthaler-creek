@@ -71,6 +71,11 @@ struct SettingsScreen: View {
             focus = 0
             #endif
         }
+        #if os(macOS)
+        // After the sign-out prompt, focus goes back to Sign out (on tvOS the focus engine does this). Next turn of the
+        // run loop, once the rows are enabled again.
+        .onChange(of: confirm) { _, open in if !open { Task { focus = 4 } } }
+        #endif
         .onExitCommand(perform: confirm ? nil : onBack)
     }
 

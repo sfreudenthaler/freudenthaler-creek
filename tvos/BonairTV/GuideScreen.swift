@@ -264,7 +264,7 @@ struct GuideScreen: View {
 
     private var railView: some View {
         ScrollView {
-            LazyVStack(alignment: .leading, spacing: 4) {
+            ListStack(spacing: 4) {
                 ForEach(rail, id: \.0) { key, label in
                     Button {
                         railAction(key)
@@ -274,10 +274,14 @@ struct GuideScreen: View {
                     .buttonStyle(RailStyle(selected: key == state.catKey))
                     .macFocusable()
                     .focused($railFocus, equals: key)
+                    #if os(macOS)
+                    .id(key)
+                    #endif
                 }
             }
             .padding(.vertical, 8)
         }
+        .scrollsToFocus(railFocus)
         .frame(width: RAIL_W)
         #if os(tvOS)
         .disabled(!railEnabled && showsGrid) // the Mac has no focus engine to steer, and the rail must stay clickable
@@ -630,7 +634,7 @@ private struct SearchResults: View {
             Message(text: "No matches")
         } else {
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: 8) {
+                ListStack(spacing: 8) {
                     if !channels.isEmpty { section("Channels") }
                     ForEach(channels.indices, id: \.self) { i in
                         row(channels[i], title: channels[i].name, detail: nil, at: i) { onChannel(i) }
@@ -643,6 +647,7 @@ private struct SearchResults: View {
                 }
                 .padding(.vertical, 8)
             }
+            .scrollsToFocus(focus)
             .focusSection()
             .keyList(Array(0..<(channels.count + shows.count)), focus: $focus, onExit: { d in
                 if d == .up || d == .left { onExit(d) }
@@ -676,6 +681,7 @@ private struct SearchResults: View {
         .macFocusable()
         #if os(macOS)
         .focused($focus, equals: i)
+        .id(i)
         #endif
     }
 }

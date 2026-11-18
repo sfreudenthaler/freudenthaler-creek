@@ -104,6 +104,10 @@ final class MacSmokeTests: XCTestCase {
         let confirm = app.buttons["Cancel"]
         XCTAssertTrue(confirm.waitForExistence(timeout: 5), "Return on Sign out didn't ask to confirm")
         press(app, .escape)
+        XCTAssertTrue(confirm.waitForNonExistence(timeout: 3))
+        press(app, .return) // focus is back on Sign out, so the keyboard still works after the prompt
+        XCTAssertTrue(confirm.waitForExistence(timeout: 5), "keyboard focus was lost after the sign-out prompt")
+        press(app, .escape)
         press(app, .escape)
         XCTAssertTrue(guide(app).waitForExistence(timeout: 5))
     }
@@ -126,6 +130,21 @@ final class MacSmokeTests: XCTestCase {
         XCTAssertTrue(app.wait(for: .notRunning, timeout: 10), "closing the window didn't quit")
         app.launch()
         XCTAssertTrue(app.buttons["Sign in"].waitForExistence(timeout: 10), "no window after relaunch")
+    }
+
+    /// A long category rail scrolls with keyboard focus, and Right goes back to the grid.
+    func testMacRailScrollsWithFocus() {
+        let app = launch()
+        signIn(app)
+        press(app, .leftArrow) // grid -> rail, on All channels
+        for _ in 0..<20 { press(app, .downArrow) } // past Sports, News, Movies and well into the empty "More" ones
+        let far = app.buttons["More 17"]
+        XCTAssertTrue(far.waitForExistence(timeout: 3))
+        XCTAssertTrue(far.isHittable, "the focused category scrolled out of view")
+        for _ in 0..<20 { press(app, .upArrow) } // back to All channels, which has a grid
+        press(app, .rightArrow)
+        press(app, .return)
+        XCTAssertTrue(app.staticTexts["bannerName"].waitForExistence(timeout: 10), "Right didn't go back to the grid")
     }
 }
 #endif

@@ -119,6 +119,22 @@ struct ActionMenu: View {
 
 // MARK: Mac keyboard focus
 
+/// The stack for a focusable list inside a ScrollView: lazy on tvOS, where the focus engine scrolls and only visible
+/// rows need to exist; every row built on the Mac, where keyList moves focus itself and a row not built yet can't
+/// take it.
+struct ListStack<Content: View>: View {
+    var spacing: CGFloat
+    @ViewBuilder var content: Content
+
+    var body: some View {
+        #if os(macOS)
+        VStack(alignment: .leading, spacing: spacing) { content }
+        #else
+        LazyVStack(alignment: .leading, spacing: spacing) { content }
+        #endif
+    }
+}
+
 nonisolated enum MoveDirection { case up, down, left, right }
 
 nonisolated enum FocusStep<K: Hashable>: Equatable { case to(K), exit(MoveDirection), stay }
@@ -145,6 +161,21 @@ extension View {
                               onExit: ((MoveDirection) -> Void)? = nil, activate: @escaping (K) -> Void) -> some View {
         #if os(macOS)
         modifier(KeyList(keys: keys, focus: focus, horizontal: horizontal, onExit: onExit, activate: activate))
+        #else
+        self
+        #endif
+    }
+
+    /// Mac: keeps this ScrollView's keyboard-focused row in view (tvOS's focus engine scrolls by itself). Rows need
+    /// an `.id` equal to their focus value.
+    @ViewBuilder
+    func scrollsToFocus<K: Hashable>(_ focus: K?) -> some View {
+        #if os(macOS)
+        ScrollViewReader { proxy in
+            onChange(of: focus) { _, k in
+                if let k { withAnimation(.easeOut(duration: 0.15)) { proxy.scrollTo(k) } }
+            }
+        }
         #else
         self
         #endif
