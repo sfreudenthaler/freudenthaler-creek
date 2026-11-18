@@ -1,0 +1,6 @@
+[
+  {"num":1,"name":"BBC One","stream_id":12345,"stream_icon":"http://x/a.png","epg_channel_id":"bbc1.uk","category_id":"12"},
+  {"num":"2","name":"Two","stream_id":"67","stream_icon":"","epg_channel_id":"","category_id":7},
+  {"name":"No id","epg_channel_id":"x"},
+  {"name":"Null cat","stream_id":8,"epg_channel_id":null,"category_id":null}
+]
