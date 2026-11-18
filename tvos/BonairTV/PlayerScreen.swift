@@ -34,8 +34,8 @@ struct PlayerScreen: View {
             VideoSurface(player: player)
             if let error = player.error {
                 VStack(spacing: 12) {
-                    Text(error).font(.title3)
-                    Text("Press Select to retry").font(.callout)
+                    Text(error).font(Theme.title3)
+                    Text("Press Select to retry").font(Theme.callout)
                 }
                 .padding(48)
                 .background(.black.opacity(0.7), in: RoundedRectangle(cornerRadius: 24))
@@ -103,16 +103,16 @@ private struct Banner: View {
         let current = progs?.first { $0.start <= now && now < $0.end }
         let next = progs?.first { $0.start >= (current?.end ?? now) }
         HStack(spacing: 40) {
-            Text("\(ch.num)").font(.title)
+            Text("\(ch.num)").font(Theme.title)
             Logo(url: ch.icon, session: app.session).frame(width: 192, height: 128)
             VStack(alignment: .leading, spacing: 10) {
-                Text(ch.name).font(.title2).lineLimit(1).accessibilityIdentifier("bannerName")
+                Text(ch.name).font(Theme.title2).lineLimit(1).accessibilityIdentifier("bannerName")
                 if progs != nil {
                     if current == nil && next == nil {
-                        Text("No guide information").font(.callout)
+                        Text("No guide information").font(Theme.callout)
                     }
                     if let p = current {
-                        Text("\(hhmm(p.start))–\(hhmm(p.end))  \(p.title)").font(.title3).lineLimit(1)
+                        Text("\(hhmm(p.start))–\(hhmm(p.end))  \(p.title)").font(Theme.title3).lineLimit(1)
                         let f = Double(now - p.start) / Double(max(p.end - p.start, 1))
                         ZStack(alignment: .leading) {
                             Capsule().fill(.white.opacity(0.3))
@@ -122,7 +122,7 @@ private struct Banner: View {
                     }
                     if let p = next {
                         Text("Next  \(hhmm(p.start))–\(hhmm(p.end))  \(p.title)")
-                            .font(.callout).foregroundStyle(.white.opacity(0.7)).lineLimit(1)
+                            .font(Theme.callout).foregroundStyle(.white.opacity(0.7)).lineLimit(1)
                     }
                 }
             }

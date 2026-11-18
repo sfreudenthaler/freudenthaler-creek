@@ -127,14 +127,14 @@ private struct Tile: View {
         ZStack {
             if !playable {
                 Color(hex: 0x1A1A1A)
-                Text("Connection limit").font(.caption).foregroundStyle(.gray)
+                Text("Connection limit").font(Theme.caption).foregroundStyle(.gray)
             } else if let ch {
                 VideoSurface(player: player)
                 if let error = player.error {
-                    Text(error).font(.caption).multilineTextAlignment(.center).padding(16)
+                    Text(error).font(Theme.caption).multilineTextAlignment(.center).padding(16)
                 }
                 Text(ch.name)
-                    .font(.caption)
+                    .font(Theme.caption)
                     .lineLimit(1)
                     .padding(.horizontal, 12)
                     .padding(.vertical, 4)
@@ -146,7 +146,7 @@ private struct Tile: View {
             } else {
                 Color(hex: 0x1A1A1A)
                 Text(inset ? "Select to pick" : "Press Select to pick a channel")
-                    .font(.caption).multilineTextAlignment(.center).padding(16)
+                    .font(Theme.caption).multilineTextAlignment(.center).padding(16)
             }
         }
         .foregroundStyle(.white)

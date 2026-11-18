@@ -19,7 +19,7 @@ struct LoginScreen: View {
         HStack(spacing: 96) {
             VStack(alignment: .leading, spacing: 24) {
                 Text("BonairTV").font(.system(size: 88, weight: .bold)).foregroundStyle(Theme.primary)
-                Text("Sign in to your Xtream Codes server.").font(.title3).foregroundStyle(Theme.onSurfaceVariant)
+                Text("Sign in to your Xtream Codes server.").font(Theme.title3).foregroundStyle(Theme.onSurfaceVariant)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
 
@@ -40,11 +40,11 @@ struct LoginScreen: View {
                     .onChange(of: insecure) { _, on in app.setInsecureTLS(on) }
                 if insecure {
                     Text("Certificate checks are off. Only use this for servers you trust.")
-                        .font(.callout)
+                        .font(Theme.callout)
                         .foregroundStyle(Theme.error)
                 }
                 if let error {
-                    Text(error).font(.callout).foregroundStyle(Theme.error)
+                    Text(error).font(Theme.callout).foregroundStyle(Theme.error)
                 }
                 Button(busy ? "Signing in…" : "Sign in", action: signIn)
                     .disabled(busy)
@@ -60,7 +60,7 @@ struct LoginScreen: View {
 
     private func field(_ label: String, @ViewBuilder _ content: () -> some View) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(label).font(.callout).foregroundStyle(Theme.onSurfaceVariant)
+            Text(label).font(Theme.callout).foregroundStyle(Theme.onSurfaceVariant)
             content().autocorrectionDisabled()
             #if os(tvOS)
                 .textInputAutocapitalization(.never)

@@ -293,7 +293,7 @@ struct GuideScreen: View {
         HStack(alignment: .top) {
             if search {
                 VStack(alignment: .leading, spacing: 12) {
-                    Text("Search").font(.title3)
+                    Text("Search").font(Theme.title3)
                     TextField("Channel or show", text: Bindable(state).query)
                         .autocorrectionDisabled()
                         #if os(tvOS)
@@ -304,13 +304,13 @@ struct GuideScreen: View {
                 .padding(.trailing, 32)
             } else {
                 VStack(alignment: .leading, spacing: 6) {
-                    if pickMode { Text("Pick a channel").font(.title3).foregroundStyle(Theme.primary) }
+                    if pickMode { Text("Pick a channel").font(Theme.title3).foregroundStyle(Theme.primary) }
                     if let (ch, p) = focused {
-                        Text("\(ch.num)  \(ch.name)").font(.callout).foregroundStyle(Theme.primary).lineLimit(1)
-                        Text(p?.title ?? "No information").font(.title2).lineLimit(1)
+                        Text("\(ch.num)  \(ch.name)").font(Theme.callout).foregroundStyle(Theme.primary).lineLimit(1)
+                        Text(p?.title ?? "No information").font(Theme.title2).lineLimit(1)
                         if let p {
-                            Text("\(hhmm(p.start))–\(hhmm(p.end))").font(.callout).foregroundStyle(Theme.onSurfaceVariant)
-                            Text(p.description).font(.callout).foregroundStyle(Theme.onSurfaceVariant).lineLimit(pickMode ? 1 : 2)
+                            Text("\(hhmm(p.start))–\(hhmm(p.end))").font(Theme.callout).foregroundStyle(Theme.onSurfaceVariant)
+                            Text(p.description).font(Theme.callout).foregroundStyle(Theme.onSurfaceVariant).lineLimit(pickMode ? 1 : 2)
                         }
                     }
                 }
@@ -318,8 +318,8 @@ struct GuideScreen: View {
             }
             Spacer(minLength: 0)
             VStack(alignment: .trailing) {
-                Text(hhmm(now)).font(.title2)
-                if app.epgRefreshing { Text("Updating guide…").font(.callout).foregroundStyle(Theme.onSurfaceVariant) }
+                Text(hhmm(now)).font(Theme.title2)
+                if app.epgRefreshing { Text("Updating guide…").font(Theme.callout).foregroundStyle(Theme.onSurfaceVariant) }
             }
         }
     }
@@ -448,7 +448,7 @@ private struct RailStyle: ButtonStyle {
 
         var body: some View {
             label
-                .font(.callout)
+                .font(Theme.callout)
                 .padding(.horizontal, 20)
                 .padding(.vertical, 12)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -466,13 +466,13 @@ private struct TimeHeader: View {
 
     var body: some View {
         HStack(spacing: 0) {
-            Text(dayLabel(ws)).font(.callout).foregroundStyle(Theme.onSurfaceVariant)
+            Text(dayLabel(ws)).font(Theme.callout).foregroundStyle(Theme.onSurfaceVariant)
                 .frame(width: CHANNEL_W, alignment: .leading).padding(.leading, 12)
             ZStack(alignment: .leading) {
                 ForEach(0..<Int(SPAN / SLOT), id: \.self) { i in
                     let x = CGFloat(Int64(i) * SLOT) * ptPerMs
                     Rectangle().fill(Theme.border).frame(width: 1).offset(x: x)
-                    Text(hhmm(ws + Int64(i) * SLOT)).font(.callout).foregroundStyle(Theme.onSurfaceVariant).offset(x: x + 12)
+                    Text(hhmm(ws + Int64(i) * SLOT)).font(Theme.callout).foregroundStyle(Theme.onSurfaceVariant).offset(x: x + 12)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -497,7 +497,7 @@ private struct ChannelRow: View {
         let we = ws + SPAN
         HStack(spacing: 0) {
             HStack(spacing: 14) {
-                Text("\(ch.num)").font(.callout).foregroundStyle(Theme.onSurfaceVariant).frame(width: 72, alignment: .leading)
+                Text("\(ch.num)").font(Theme.callout).foregroundStyle(Theme.onSurfaceVariant).frame(width: 72, alignment: .leading)
                 Logo(url: ch.icon, session: app.session).frame(width: 72, height: 54)
                 Text(ch.name).font(.system(size: 26)).lineLimit(2)
                 Spacer(minLength: 0)
@@ -575,7 +575,7 @@ private struct SearchResults: View {
     }
 
     private func section(_ title: String) -> some View {
-        Text(title).font(.headline).foregroundStyle(Theme.primary).padding(.top, 16).padding(.leading, 12)
+        Text(title).font(Theme.headline).foregroundStyle(Theme.primary).padding(.top, 16).padding(.leading, 12)
     }
 
     private func row(_ ch: Channel, title: String, detail: String?, action: @escaping () -> Void) -> some View {
@@ -584,10 +584,10 @@ private struct SearchResults: View {
                 Logo(url: ch.icon, session: app.session).frame(width: 72, height: 54)
                 VStack(alignment: .leading, spacing: 4) {
                     Text(title).lineLimit(1)
-                    if let detail { Text(detail).font(.callout).foregroundStyle(.secondary).lineLimit(1) }
+                    if let detail { Text(detail).font(Theme.callout).foregroundStyle(.secondary).lineLimit(1) }
                 }
                 Spacer()
-                Text("\(ch.num)").font(.callout)
+                Text("\(ch.num)").font(Theme.callout)
             }
             .frame(maxWidth: .infinity)
         }
@@ -598,7 +598,7 @@ private struct Message: View {
     let text: String
 
     var body: some View {
-        Text(text).font(.title3).foregroundStyle(Theme.onSurfaceVariant)
+        Text(text).font(Theme.title3).foregroundStyle(Theme.onSurfaceVariant)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }

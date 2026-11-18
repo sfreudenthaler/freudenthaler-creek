@@ -33,7 +33,30 @@ enum Theme {
     static let onSurfaceVariant = Color(hex: 0xA3B0B9)
     static let error = Color(hex: 0xFF8A80)
     static let border = Color(hex: 0x3A4852)
+
+    // Text styles. The Mac lays the screens out on the Apple TV's 1920×1080 canvas, and its own styles are about a
+    // third the size, so it uses tvOS's point sizes.
+    #if os(tvOS)
+    static let title = Font.title
+    static let title2 = Font.title2
+    static let title3 = Font.title3
+    static let headline = Font.headline
+    static let body = Font.body
+    static let callout = Font.callout
+    static let caption = Font.caption
+    #else
+    static let title = Font.system(size: 76, weight: .medium)
+    static let title2 = Font.system(size: 57, weight: .medium)
+    static let title3 = Font.system(size: 48, weight: .medium)
+    static let headline = Font.system(size: 38, weight: .semibold)
+    static let body = Font.system(size: 29)
+    static let callout = Font.system(size: 31)
+    static let caption = Font.system(size: 25, weight: .medium)
+    #endif
 }
+
+/// How much the Mac scales the Apple TV's 1920×1080 layout to fit a window of this size.
+nonisolated func canvasScale(_ size: CGSize) -> CGFloat { min(size.width / 1920, size.height / 1080) }
 
 extension Color {
     init(hex: UInt32) {
@@ -59,7 +82,7 @@ struct ActionMenu: View {
             Color.black.opacity(0.65).ignoresSafeArea()
             VStack(alignment: .leading, spacing: 12) {
                 Text(title)
-                    .font(.title3)
+                    .font(Theme.title3)
                     .foregroundStyle(Theme.onSurface)
                     .lineLimit(2)
                     .padding(.horizontal, 24)

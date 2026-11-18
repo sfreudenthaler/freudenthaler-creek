@@ -17,7 +17,7 @@ struct SettingsScreen: View {
 
         ZStack {
             VStack(alignment: .leading, spacing: 32) {
-                Text("Settings").font(.title2)
+                Text("Settings").font(Theme.title2)
                 ScrollView {
                     VStack(alignment: .leading, spacing: 16) {
                         row("Account", info.map {
@@ -77,7 +77,7 @@ struct SettingsScreen: View {
             HStack(spacing: 32) {
                 VStack(alignment: .leading, spacing: 6) {
                     Text(title)
-                    Text(detail).font(.callout).foregroundStyle(.secondary).lineLimit(2).multilineTextAlignment(.leading)
+                    Text(detail).font(Theme.callout).foregroundStyle(.secondary).lineLimit(2).multilineTextAlignment(.leading)
                 }
                 Spacer()
                 if let value { Text(value) }
