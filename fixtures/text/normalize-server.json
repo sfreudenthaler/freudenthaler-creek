@@ -1,0 +1,18 @@
+[
+  {
+    "in": "  host.tv/ ",
+    "out": "https://host.tv"
+  },
+  {
+    "in": "http://host.tv:8080/player_api.php?username=a",
+    "out": "http://host.tv:8080"
+  },
+  {
+    "in": "https://host.tv/sub/",
+    "out": "https://host.tv/sub"
+  },
+  {
+    "in": "https://host.tv",
+    "out": "https://host.tv"
+  }
+]

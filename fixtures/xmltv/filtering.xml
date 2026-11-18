@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE tv SYSTEM "xmltv.dtd">
+<tv generator-info-name="x">
+  <channel id="bbc1.uk"><display-name>BBC One</display-name><icon src="x"/></channel>
+  <programme start="20241107170000 +0000" stop="20241107180000 +0000" channel="bbc1.uk"><title>Ends at from</title></programme>
+  <programme start="20241107173000 +0000" stop="20241107183000 +0000" channel="bbc1.uk"><title>Overlaps from</title></programme>
+  <programme start="20241107183000 +0000" stop="20241107190000 +0000" channel="bbc1.uk">
+    <title lang="en"> News </title><title lang="de">Nachrichten</title>
+    <category>News</category><credits><presenter>A</presenter></credits>
+    <desc lang="en">Tonight's &amp; headlines</desc><icon src="y"/>
+  </programme>
+  <programme start="20241107183000 +0000" stop="20241107190000 +0000" channel="other.uk"><title>Wrong channel</title></programme>
+  <programme start="garbage" stop="20241107190000 +0000" channel="bbc1.uk"><title>Bad time</title></programme>
+  <programme start="20241107190000 +0000" stop="20241107200000 +0000" channel="bbc1.uk"/>
+  <programme start="20241107200000 +0000" stop="20241107210000 +0000" channel="bbc1.uk"><title>Starts at to</title></programme>
+</tv>

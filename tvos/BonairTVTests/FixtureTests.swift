@@ -85,3 +85,82 @@ private struct ExpectedChannel: Decodable {
         #expect(parseChannels(try Data(contentsOf: c.input)) == want, "\(c.input.lastPathComponent)")
     }
 }
+
+// MARK: text tables and guides
+
+/// The rows of a table in fixtures/text: strings in, strings (or times) out. An empty table fails.
+private func table<Row: Decodable>(_ name: String, _ type: Row.Type) throws -> [Row] {
+    let rows = try decode([Row].self, fixturesRoot.appending(path: "text/\(name)"))
+    if rows.isEmpty { Issue.record("no rows in \(name)") }
+    return rows
+}
+
+private struct TextRow: Decodable {
+    let input: String
+    let out: String
+    enum CodingKeys: String, CodingKey { case input = "in", out }
+}
+
+private struct TimeRow: Decodable {
+    let input: String
+    let out: Int64?
+    enum CodingKeys: String, CodingKey { case input = "in", out }
+}
+
+private struct CredentialRow: Decodable {
+    let server: String
+    let username: String
+    let password: String
+    let channelId: Int
+    let stream: String
+    let xmltv: String
+}
+
+@Test func textTableFixtures() throws {
+    for r in try table("normalize-server.json", TextRow.self) {
+        #expect(normalizeServer(r.input) == r.out, "normalizeServer(\(r.input))")
+    }
+    for r in try table("credential-urls.json", CredentialRow.self) {
+        let x = Xtream(account: Account(server: r.server, username: r.username, password: r.password), session: .shared)
+        let ch = Channel(id: r.channelId, name: "", num: 0, icon: nil, epgId: nil, categoryId: nil)
+        #expect(x.streamURL(ch).absoluteString == r.stream, "stream URL")
+        #expect(x.xmltvURL().absoluteString == r.xmltv, "guide URL")
+    }
+    for r in try table("xmltv-time.json", TimeRow.self) {
+        #expect(parseXmltvTime(r.input) == r.out, "parseXmltvTime(\(r.input))")
+    }
+    for r in try table("escape-like.json", TextRow.self) {
+        #expect(escapeLike(r.input) == r.out, "escapeLike(\(r.input))")
+    }
+}
+
+private struct ExpectedGuide: Decodable {
+    let epgIds: [String]
+    let from: Int64
+    let to: Int64
+    let programmes: [ExpectedProgramme]
+}
+
+private struct ExpectedProgramme: Decodable {
+    let epgId: String
+    let start: Int64
+    let end: Int64
+    let title: String
+    let description: String
+}
+
+@Test func xmltvFixtures() throws {
+    for c in cases("xmltv") {
+        let want = try decode(ExpectedGuide.self, c.expected)
+        var out: [Programme] = []
+        // As the app reads a guide: gunzip if needed, declare the HTML entities, then parse.
+        try parseXmltv(prepareXmltv(try gunzipIfNeeded(Data(contentsOf: c.input))), epgIds: Set(want.epgIds), from: want.from, to: want.to) {
+            out.append($0)
+        }
+        let programmes = want.programmes.map {
+            Programme(epgId: $0.epgId, start: $0.start, end: $0.end, title: $0.title, description: $0.description)
+        }
+        #expect(out == programmes, "\(c.input.lastPathComponent)")
+    }
+}
+

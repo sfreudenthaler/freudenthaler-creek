@@ -1,5 +1,6 @@
 package com.sfreudenthaler.creek
 
+import okhttp3.OkHttpClient
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
@@ -7,7 +8,9 @@ import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
+import org.kxml2.io.KXmlParser
 import java.io.File
+import java.util.zip.GZIPInputStream
 
 /**
  * The shared fixtures in /fixtures (see its README): provider responses and guide files that the Apple app's
@@ -66,6 +69,51 @@ class FixtureTest {
                 Channel(it.getInt("id"), it.getString("name"), it.getInt("num"), it.strOrNull("icon"), it.strOrNull("epgId"), it.strOrNull("categoryId"))
             }
             assertEquals(input.name, want, parseChannels(input.readText()))
+        }
+    }
+
+    /** The rows of a table in fixtures/text: strings in, strings (or times) out. An empty table fails. */
+    private fun table(name: String): List<JSONObject> {
+        val url = javaClass.classLoader!!.getResource("text/$name") ?: fail("no fixture table text/$name") as Nothing
+        val rows = JSONArray(File(url.toURI()).readText()).objects()
+        assertTrue("no rows in $name", rows.isNotEmpty())
+        return rows
+    }
+
+    @Test fun textTableFixtures() {
+        for (r in table("normalize-server.json")) {
+            assertEquals("normalizeServer(${r.getString("in")})", r.getString("out"), normalizeServer(r.getString("in")))
+        }
+        for (r in table("credential-urls.json")) {
+            val x = Xtream(Account(r.getString("server"), r.getString("username"), r.getString("password")), OkHttpClient())
+            val ch = Channel(r.getInt("channelId"), "", 0, null, null, null)
+            assertEquals("stream URL", r.getString("stream"), x.streamUrl(ch, "m3u8"))
+            assertEquals("guide URL", r.getString("xmltv"), x.xmltvUrl())
+        }
+        for (r in table("xmltv-time.json")) {
+            // A time it can't read is "no time" (Android's parser throws; Apple's returns nil).
+            val want: Long? = if (r.isNull("out")) null else r.getLong("out")
+            assertEquals("parseXmltvTime(${r.getString("in")})", want, runCatching { parseXmltvTime(r.getString("in")) }.getOrNull())
+        }
+        for (r in table("escape-like.json")) {
+            assertEquals("escapeLike(${r.getString("in")})", r.getString("out"), escapeLike(r.getString("in")))
+        }
+    }
+
+    @Test fun xmltvFixtures() {
+        for ((input, expected) in cases("xmltv")) {
+            val want = JSONObject(expected.readText())
+            val ids = want.getJSONArray("epgIds").let { a -> List(a.length()) { a.getString(it) }.toSet() }
+            val out = ArrayList<Programme>()
+            val stream = if (input.name.endsWith(".gz")) GZIPInputStream(input.inputStream()) else input.inputStream()
+            stream.use {
+                val parser = KXmlParser().apply { setInput(it, null) }
+                parseXmltv(parser, ids, want.getLong("from"), want.getLong("to")) { p -> out += p }
+            }
+            val programmes = want.getJSONArray("programmes").objects().map {
+                Programme(it.getString("epgId"), it.getLong("start"), it.getLong("end"), it.getString("title"), it.getString("description"))
+            }
+            assertEquals(input.name, programmes, out)
         }
     }
 }
