@@ -1,10 +1,31 @@
 # BonairTV: spec
 
-A sideloaded Fire TV client for an Xtream Codes server. It covers live TV, an EPG guide, and multi-view (2×2 quad or picture-in-picture). There is no DVR or catch-up.
+A client for an Xtream Codes server, for Android TV and Apple devices. It covers live TV, an EPG guide, and multi-view (2×2 quad or picture-in-picture). There is no DVR or catch-up.
 
-Research behind the decisions is in [research/xtream.md](research/xtream.md) and [research/firetv.md](research/firetv.md).
+This spec defines behaviour for **both codebases**. A feature PR updates it, along with both apps or a note on why one doesn't need it (see the PR template). Research behind the decisions is in [research/xtream.md](research/xtream.md) and [research/firetv.md](research/firetv.md). The Apple port's own decisions are in [superpowers/specs/2026-11-07-tvos-port-design.md](superpowers/specs/2026-11-07-tvos-port-design.md).
 
-## Target
+## Platforms
+
+| Codebase | Language | Devices |
+|---|---|---|
+| Android, in `app/` | Kotlin, Jetpack Compose | Fire TV Stick 4K Max 2nd gen (primary), Fire TV Stick 4K 1st gen, Bell Fibe TV box (Android TV 14) |
+| Apple, in `tvos/` | Swift, SwiftUI | Apple TV 4K (tvOS 18+); Mac (macOS 15+) once PR #8 merges |
+
+Both talk to the same panel and are tested against the same fake panel (`tools/fake_xtream.py`) and the same parsing fixtures (`fixtures/`).
+
+### Platform differences
+
+| | Android TV | Apple |
+|---|---|---|
+| Playback | Media3. Settings → Stream format: Auto (HLS, falling back to TS once), HLS or TS | AVFoundation, HLS only, so there's no Stream format setting. A failed stream reloads once, then retries with backoff |
+| ☰ menu | The ☰ button; on remotes without one (Bell), hold OK | Siri Remote: hold the clickpad, or press Play/Pause. Mac: Space or right-click |
+| Moving and selecting | D-pad and OK. CH+ / CH− zap in the player | Siri Remote clickpad or swipes. Mac: arrow keys, two-finger scroll, Return or a click |
+| Back | Back | Back. Mac: Esc, or ‹ Back in the title bar |
+| Settings and password | `SharedPreferences`; the password is AES-GCM with an Android Keystore key | `UserDefaults`; the password is in the Keychain |
+| "Allow invalid certificates" | API, streams and logos | Sign-in, guide and logos. Video always checks certificates |
+| Install | Sideloaded APK from the GitHub release | Apple TV: `tvos/install.sh` from a Mac, weekly (a free team's signature lasts 7 days). Mac: `tvos/install-mac.sh`, which doesn't expire |
+
+## Android target
 
 - **Primary device:** Fire TV Stick 4K Max 2nd gen. It runs Fire OS 8 (API 30), has a MediaTek MT8696T and 2 GB RAM.
 - **SDK levels:** `minSdk 25` (Fire OS 6+, with core library desugaring for `java.time`), `targetSdk 34`, `compileSdk 37` (OkHttp 5.5 requires it).
@@ -12,6 +33,10 @@ Research behind the decisions is in [research/xtream.md](research/xtream.md) and
 - **Server:** Xtream panel over HTTPS with username and password. The account allows 4 concurrent streams from 2 IPs.
 
 ## Stack
+
+**Apple:** Swift 5 mode with main-actor default isolation, SwiftUI, AVFoundation (`AVPlayer`), `URLSession`, Foundation `XMLParser`, SQLite through `libsqlite3`, `UserDefaults` + Keychain, and Swift Testing / XCTest. No third-party packages. The Mac app (PR #8) is the same target built for macOS.
+
+**Android:**
 
 | Piece | Choice |
 |---|---|
@@ -94,13 +119,15 @@ Most Android TV remotes (e.g. Bell Fibe) have no ☰, so **holding OK** opens th
 
 ### Settings
 - Account status, expiry date, and connections (active/max).
-- Stream format: Auto, HLS or TS.
+- Stream format: Auto, HLS or TS (Android only; Apple plays HLS).
 - EPG time offset in hours, from -12 to +12.
 - "Allow invalid certificates" toggle, with a warning line.
 - Refresh guide now, showing when it was last refreshed.
 - Sign out, which clears the account, EPG and in-memory lists.
 
 ## Data
+
+Provider responses and guide files that both apps must parse the same way are shared fixtures in [`fixtures/`](../fixtures/README.md). A new provider or guide quirk gets a fixture there, and both apps' tests pick it up.
 
 ### Xtream API
 
@@ -120,7 +147,7 @@ All requests go to `{server}/player_api.php?username=&password=[&action=]`.
 - **Never log URLs.** The credentials are in the path.
 
 ### EPG
-- `xmltv.php` is streamed through `XmlPullParser`.
+- `xmltv.php` is streamed through `XmlPullParser` on Android. On Apple it goes through Foundation's `XMLParser`, after declaring the HTML entities it doesn't know.
 - Keep only `<programme>` elements whose `channel` is a known `epg_channel_id` and that overlap `[now-2h, now+36h]`.
 - On each refresh, replace the table in one transaction.
 - **Time format:** `yyyyMMddHHmmss ±HHMM`. A missing offset means UTC.
@@ -130,29 +157,33 @@ All requests go to `{server}/player_api.php?username=&password=[&action=]`.
 - Index on `(epg_id, start)`.
 
 ## Networking and security
-- `usesCleartextTraffic="true"`. Many panels redirect `/live` to plain HTTP, and logos are often HTTP.
+- Cleartext is allowed (`usesCleartextTraffic="true"` on Android, `NSAllowsArbitraryLoads` on Apple). Many panels redirect `/live` to plain HTTP, and logos are often HTTP.
 - "Allow invalid certificates" is **off by default**. When on, the shared OkHttp client trusts any certificate and hostname. It covers the API, streams and logos, because streams are often redirected to load-balancer hosts.
-- The password is encrypted with the Keystore. Nothing sensitive goes to logs.
+- The password is encrypted with the Keystore on Android and kept in the Keychain on Apple. Nothing sensitive goes to logs.
 - No analytics and no third-party endpoints.
 
-## Code layout (`app/src/main/java/com/sfreudenthaler/creek/`)
+## Code layout
 
-| File | Owner | Contents |
+The two apps have the same files, by role.
+
+| Role | Android: `app/src/main/java/com/sfreudenthaler/creek/` | Apple: `tvos/BonairTV/` |
 |---|---|---|
-| `App.kt` | lead | App-wide state container, sign-in/load/EPG refresh glue, `MultiLayout` |
-| `Xtream.kt` | data | Models, `Http.client()`, `Xtream` API client, pure parse functions |
-| `Store.kt` | data | Prefs, Keystore password encryption, favorites/recents as Compose state |
-| `Epg.kt` | data | XMLTV pull parser, SQLite store and queries |
-| `Players.kt` | playback | `LivePlayer` (ExoPlayer + fallback/retry/mute/cap), `VideoSurface` |
-| `PlayerScreen.kt` | playback | Full-screen player, banner, zapping, player menu |
-| `MultiViewScreen.kt` | playback | Quad and PiP layouts, focus/audio, tile menu |
-| `MainActivity.kt` | ui | Navigation (`Screen` state), theme, Coil loader, startup |
-| `LoginScreen.kt` | ui | Login form |
-| `GuideScreen.kt` | ui | Rail, EPG grid, search, pick mode |
-| `Ui.kt` | ui | Shared `ActionMenu` and key helpers (`isOk`, `isMenu`) |
-| `SettingsScreen.kt` | ui | Settings |
+| App-wide state, sign-in/load/EPG refresh glue, `MultiLayout` | `App.kt` | `App.swift` |
+| Models, HTTP client, `Xtream` API client, pure parse functions | `Xtream.kt` | `Xtream.swift` |
+| Settings, password storage, favorites/recents | `Store.kt` | `Store.swift` |
+| XMLTV parser, SQLite store and queries | `Epg.kt` | `Epg.swift` |
+| `LivePlayer` (fallback/retry/mute/cap), `VideoSurface` | `Players.kt` | `Players.swift` |
+| Full-screen player, banner, zapping, player menu | `PlayerScreen.kt` | `PlayerScreen.swift` |
+| Quad and PiP layouts, focus/audio, tile menu | `MultiViewScreen.kt` | `MultiViewScreen.swift` |
+| Navigation, theme, startup | `MainActivity.kt` | `BonairTVApp.swift` |
+| Login form | `LoginScreen.kt` | `LoginScreen.swift` |
+| Rail, EPG grid, search, pick mode | `GuideScreen.kt` | `GuideScreen.swift` |
+| Shared `ActionMenu`, remote input, theme helpers | `Ui.kt` | `Ui.swift` |
+| Settings screen | `SettingsScreen.kt` | `SettingsScreen.swift` |
 
-Tests live in `app/src/test/.../ParsingTest.kt` (data). They cover lenient account/channel parsing, the auth-valid rules, programme text that may be base64 or plain, XMLTV time parsing, and XMLTV window and channel filtering.
+**Tests:**
+- Both apps run every case in [`fixtures/`](../fixtures/README.md): `app/src/test/.../FixtureTest.kt` and `tvos/BonairTVTests/FixtureTests.swift`. That covers lenient account, category and channel parsing, the auth rules, server-URL cleanup, credential encoding in URLs, XMLTV times, window and channel filtering, and search escaping.
+- Platform-only tests stay with each app. On Apple, `tvos/BonairTVTests/` covers gzip, the SQLite store, sessions and remote input, and `tvos/BonairTVUITests/` holds the UI tests against the fake panel.
 
 ## Multi-view performance plan
 - The research estimates 4×720p is realistic on the MT8696T and 4×1080p30 is plausible but unproven.
@@ -168,5 +199,5 @@ Tests live in `app/src/test/.../ParsingTest.kt` (data). They cover lenient accou
 - 4-up decode smoothness and memory use.
 - How the panel reports going over the connection limit.
 
-## Build and sideload
-See the README.
+## Build and install
+See the README: the Android build and sideload, the Apple TV section, and the Mac section once PR #8 merges.
