@@ -128,6 +128,41 @@ final class KeyListMonitor<K: Hashable> {
     }
 }
 
+/// Sleep, the lock screen and the screensaver as one `paused` for the video surfaces (see PauseReasons).
+@Observable
+final class MacLifecycle {
+    static let shared = MacLifecycle()
+    private(set) var paused = false
+    @ObservationIgnored private var reasons = PauseReasons()
+    @ObservationIgnored private var tokens: [NSObjectProtocol] = []
+
+    init(workspace: NotificationCenter = NSWorkspace.shared.notificationCenter,
+         distributed: NotificationCenter = DistributedNotificationCenter.default()) {
+        let watch: [(NotificationCenter, Notification.Name, PauseReason, Bool)] = [
+            (workspace, NSWorkspace.willSleepNotification, .sleep, true),
+            (workspace, NSWorkspace.didWakeNotification, .sleep, false),
+            (distributed, Notification.Name("com.apple.screenIsLocked"), .locked, true),
+            (distributed, Notification.Name("com.apple.screenIsUnlocked"), .locked, false),
+            (distributed, Notification.Name("com.apple.screensaver.didstart"), .screensaver, true),
+            (distributed, Notification.Name("com.apple.screensaver.didstop"), .screensaver, false),
+        ]
+        for (center, name, reason, on) in watch {
+            // Both centres deliver on the main thread, where this was made.
+            tokens.append(center.addObserver(forName: name, object: nil, queue: nil) { [weak self] _ in
+                MainActor.assumeIsolated { self?.update(reason, on) }
+            })
+        }
+    }
+
+    private func update(_ r: PauseReason, _ on: Bool) {
+        switch reasons.set(r, on) {
+        case .stop: paused = true
+        case .resume: paused = false
+        case nil: break
+        }
+    }
+}
+
 /// One window, and closing it quits: that stops every stream, which frees the provider's connection slots.
 final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }

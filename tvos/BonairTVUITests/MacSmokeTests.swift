@@ -107,5 +107,25 @@ final class MacSmokeTests: XCTestCase {
         press(app, .escape)
         XCTAssertTrue(guide(app).waitForExistence(timeout: 5))
     }
+
+    /// The title bar's Back does what Esc does.
+    func testMacBackButton() {
+        let app = launch()
+        signIn(app)
+        press(app, .return) // play Channel 1
+        XCTAssertTrue(app.staticTexts["bannerName"].waitForExistence(timeout: 10))
+        app.toolbars.buttons["Back"].click()
+        XCTAssertTrue(guide(app).waitForExistence(timeout: 5), "Back didn't return to the guide")
+    }
+
+    /// Closing the window quits (stopping every stream), and the next launch opens the window again.
+    func testMacCloseQuitsAndReopens() {
+        let app = launch()
+        XCTAssertTrue(app.buttons["Sign in"].waitForExistence(timeout: 10))
+        app.windows.firstMatch.buttons[XCUIIdentifierCloseWindow].click()
+        XCTAssertTrue(app.wait(for: .notRunning, timeout: 10), "closing the window didn't quit")
+        app.launch()
+        XCTAssertTrue(app.buttons["Sign in"].waitForExistence(timeout: 10), "no window after relaunch")
+    }
 }
 #endif

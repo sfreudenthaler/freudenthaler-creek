@@ -207,6 +207,24 @@ final class LivePlayer {
     }
 }
 
+nonisolated enum PauseReason: Hashable { case sleep, locked, screensaver }
+
+nonisolated enum PauseChange { case stop, resume }
+
+/// Why the Mac's streams are paused: sleep, the lock screen or the screensaver. Streams stop when the first reason
+/// starts and resume only when the last one ends, so waking at the lock screen stays silent until unlock.
+nonisolated struct PauseReasons {
+    private var active = Set<PauseReason>()
+
+    mutating func set(_ r: PauseReason, _ on: Bool) -> PauseChange? {
+        let wasPaused = !active.isEmpty
+        if on { active.insert(r) } else { active.remove(r) }
+        if !wasPaused && !active.isEmpty { return .stop }
+        if wasPaused && active.isEmpty { return .resume }
+        return nil
+    }
+}
+
 /// Full-bleed video for a LivePlayer, aspect-fit, no system controls. Like Fire TV's VideoSurface it is the one
 /// place every playing stream passes through, so it handles the app going to the background.
 struct VideoSurface: View {
@@ -214,10 +232,19 @@ struct VideoSurface: View {
     @Environment(\.scenePhase) private var phase
 
     var body: some View {
+        #if os(macOS)
+        // On a Mac, minimized, hidden or behind another app keeps playing; sleep, the lock screen and the screensaver
+        // stop it (scenePhase means something else here).
+        PlayerLayer(player: player.player)
+            .onChange(of: MacLifecycle.shared.paused) { _, paused in
+                if paused { player.background() } else { player.resume() }
+            }
+        #else
         PlayerLayer(player: player.player)
             .onChange(of: phase) { _, p in
                 if p == .background { player.background() } else if p == .active { player.resume() }
             }
+        #endif
     }
 }
 

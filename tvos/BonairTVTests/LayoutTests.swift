@@ -50,3 +50,15 @@ import Testing
     #expect(guideRow(y: 52 + 10, scrollY: 92 * 10, count: 50) == 10)
     #expect(guideRow(y: 52 + 92 * 5, scrollY: 0, count: 3) == nil) // below the last row
 }
+
+/// Review Focus 3: opening the lid at the lock screen stays silent until unlock.
+@Test func pauseHoldsUntilUnlock() {
+    var r = PauseReasons()
+    #expect(r.set(.sleep, true) == .stop) // lid closed
+    #expect(r.set(.locked, true) == nil)
+    #expect(r.set(.sleep, false) == nil) // lid open, still at the lock screen: stay silent
+    #expect(r.set(.locked, false) == .resume)
+    #expect(r.set(.screensaver, true) == .stop)
+    #expect(r.set(.screensaver, true) == nil) // a repeat notification changes nothing
+    #expect(r.set(.screensaver, false) == .resume)
+}

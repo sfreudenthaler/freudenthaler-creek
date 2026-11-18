@@ -85,4 +85,17 @@ import Testing
     #expect(r.clicks.first?.0 == CGPoint(x: 0.25, y: 0.75))
     #expect(r.clicks.first?.1 == true)
 }
+
+@MainActor @Test func lifecycleFollowsLockNotifications() {
+    let workspace = NotificationCenter(), distributed = NotificationCenter()
+    let life = MacLifecycle(workspace: workspace, distributed: distributed)
+    #expect(!life.paused)
+    distributed.post(name: Notification.Name("com.apple.screenIsLocked"), object: nil)
+    #expect(life.paused)
+    workspace.post(name: NSWorkspace.willSleepNotification, object: nil)
+    workspace.post(name: NSWorkspace.didWakeNotification, object: nil)
+    #expect(life.paused) // woke at the lock screen
+    distributed.post(name: Notification.Name("com.apple.screenIsUnlocked"), object: nil)
+    #expect(!life.paused)
+}
 #endif
