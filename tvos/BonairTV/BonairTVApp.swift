@@ -197,8 +197,13 @@ private struct LoadError: View {
             Text("Press OK to retry").font(Theme.callout).foregroundStyle(Theme.onSurfaceVariant)
             // Settings is the way out for TLS or account problems (certificate toggle, sign out).
             HStack(spacing: 32) {
-                Button("Retry", action: onRetry).focused($retryFocused)
-                Button("Settings", action: onSettings)
+                Button("Retry", action: onRetry)
+                    .macFocusable()
+                    .focused($retryFocused)
+                #if os(macOS)
+                    .keyboardShortcut(.defaultAction) // "Press OK to retry": Return
+                #endif
+                Button("Settings", action: onSettings).macFocusable()
             }
         }
         .padding(96)

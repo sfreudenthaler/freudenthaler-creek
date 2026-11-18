@@ -138,36 +138,13 @@ nonisolated func nextFocus<K: Hashable>(_ keys: [K], from: K?, _ d: MoveDirectio
 extension View {
     /// The Mac's stand-in for tvOS's focus engine in a list of buttons. The arrow keys move `focus` through `keys`
     /// (Up/Down, or Left/Right when horizontal) and Return activates the focused key. A move out of the list goes to
-    /// `onExit` when there is one; otherwise the key goes on, so a row's own onMoveCommand (the EPG offset) gets it.
-    /// tvOS's focus engine already does all this, so there it changes nothing.
+    /// `onExit` when there is one; otherwise the key goes on. It acts only while one of its keys has focus, so a text
+    /// field keeps its own keys. tvOS's focus engine already does all this, so there it changes nothing.
     @ViewBuilder
     func keyList<K: Hashable>(_ keys: [K], focus: FocusState<K?>.Binding, horizontal: Bool = false,
                               onExit: ((MoveDirection) -> Void)? = nil, activate: @escaping (K) -> Void) -> some View {
         #if os(macOS)
-        onKeyPress(keys: [.upArrow, .downArrow, .leftArrow, .rightArrow, .return]) { press in
-            let d: MoveDirection
-            switch press.key {
-            case .return:
-                guard let k = focus.wrappedValue else { return .ignored }
-                activate(k)
-                return .handled
-            case .upArrow: d = .up
-            case .downArrow: d = .down
-            case .leftArrow: d = .left
-            default: d = .right
-            }
-            switch nextFocus(keys, from: focus.wrappedValue, d, horizontal: horizontal) {
-            case .to(let k):
-                focus.wrappedValue = k
-                return .handled
-            case .exit(let d):
-                guard let onExit else { return .ignored }
-                onExit(d)
-                return .handled
-            case .stay:
-                return .ignored
-            }
-        }
+        modifier(KeyList(keys: keys, focus: focus, horizontal: horizontal, onExit: onExit, activate: activate))
         #else
         self
         #endif

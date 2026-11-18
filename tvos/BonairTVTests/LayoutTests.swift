@@ -42,3 +42,11 @@ import Testing
     #expect(multiTile(at: CGPoint(x: 0.5, y: 0.5), pip: true) == 0)
     #expect(multiTile(at: CGPoint(x: 0.99, y: 0.99), pip: true) == 0) // in the inset's 32 pt margin
 }
+
+@Test func clicksFindTheirGuideRow() {
+    #expect(guideRow(y: 30, scrollY: 0, count: 50) == nil) // the time header
+    #expect(guideRow(y: 52 + 10, scrollY: 0, count: 50) == 0)
+    #expect(guideRow(y: 52 + 92 * 2 + 1, scrollY: 0, count: 50) == 2)
+    #expect(guideRow(y: 52 + 10, scrollY: 92 * 10, count: 50) == 10)
+    #expect(guideRow(y: 52 + 92 * 5, scrollY: 0, count: 3) == nil) // below the last row
+}

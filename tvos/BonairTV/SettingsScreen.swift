@@ -9,6 +9,7 @@ struct SettingsScreen: View {
 
     @State private var confirm = false
     @State private var insecure = false
+    @FocusState private var focus: Int? // Mac keyboard focus, by row
 
     var body: some View {
         let info = app.info
@@ -23,33 +24,29 @@ struct SettingsScreen: View {
                         row("Account", info.map {
                             "\($0.status) · expires \($0.expiresAt.map(date) ?? "Never") · " +
                                 "\($0.activeConnections)/\($0.maxConnections) connections · \(host)"
-                        } ?? "Not loaded") {}
+                        } ?? "Not loaded", at: 0)
 
                         row("EPG time offset", "Left/Right to adjust, if guide times are off.",
-                            value: "‹  \(app.store.epgOffsetHours > 0 ? "+" : "")\(app.store.epgOffsetHours) h  ›") {}
-                            .onMoveCommand { d in
-                                let step = d == .left ? -1 : d == .right ? 1 : 0
-                                let v = min(max(app.store.epgOffsetHours + step, -12), 12)
-                                if step != 0 && v != app.store.epgOffsetHours { app.setEpgOffset(v) }
-                            }
+                            value: "‹  \(app.store.epgOffsetHours > 0 ? "+" : "")\(app.store.epgOffsetHours) h  ›", at: 1)
+                            #if os(tvOS)
+                            .onMoveCommand { d in stepOffset(d == .left ? -1 : d == .right ? 1 : 0) } // the Mac: keyList's onExit
+                            #endif
 
                         row("Allow invalid certificates",
                             "Only for servers you trust. Applies to sign-in, guide and logos; video always checks certificates.",
-                            value: insecure ? "On" : "Off") {
-                            insecure.toggle()
-                            app.setInsecureTLS(insecure)
-                        }
+                            value: insecure ? "On" : "Off", at: 2)
 
                         row("Refresh guide now", app.epgRefreshing ? "Refreshing…"
                             : app.epgError.map { "Failed: \($0)" }
-                            ?? (lastRefresh > 0 ? "Last refreshed \(dateTime(lastRefresh))" : "Never refreshed")) {
-                            // Not tied to this view: the refresh keeps going after leaving Settings.
-                            Task { await app.refreshEpg(force: true) }
-                        }
+                            ?? (lastRefresh > 0 ? "Last refreshed \(dateTime(lastRefresh))" : "Never refreshed"), at: 3)
 
-                        row("Sign out", "Removes the account and guide from this Apple TV") { confirm = true }
+                        row("Sign out", "Removes the account and guide from this Apple TV", at: 4)
                     }
                     .padding(32)
+                    // Mac: Left/Right on the EPG row adjust it, as tvOS's onMoveCommand above does.
+                    .keyList(Array(0..<5), focus: $focus, onExit: { d in
+                        if focus == 1 { stepOffset(d == .left ? -1 : d == .right ? 1 : 0) }
+                    }, activate: rowAction)
                 }
                 .frame(width: 1400)
             }
@@ -68,12 +65,36 @@ struct SettingsScreen: View {
                 )
             }
         }
-        .onAppear { insecure = app.store.insecureTLS }
+        .onAppear {
+            insecure = app.store.insecureTLS
+            #if os(macOS)
+            focus = 0
+            #endif
+        }
         .onExitCommand(perform: confirm ? nil : onBack)
     }
 
-    private func row(_ title: String, _ detail: String, value: String? = nil, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
+    private func stepOffset(_ step: Int) {
+        let v = min(max(app.store.epgOffsetHours + step, -12), 12)
+        if step != 0 && v != app.store.epgOffsetHours { app.setEpgOffset(v) }
+    }
+
+    /// What selecting each row does; Account and the EPG offset (Left/Right) do nothing on select.
+    private func rowAction(_ i: Int) {
+        switch i {
+        case 2:
+            insecure.toggle()
+            app.setInsecureTLS(insecure)
+        case 3:
+            // Not tied to this view: the refresh keeps going after leaving Settings.
+            Task { await app.refreshEpg(force: true) }
+        case 4: confirm = true
+        default: break
+        }
+    }
+
+    private func row(_ title: String, _ detail: String, value: String? = nil, at i: Int) -> some View {
+        Button { rowAction(i) } label: {
             HStack(spacing: 32) {
                 VStack(alignment: .leading, spacing: 6) {
                     Text(title)
@@ -84,6 +105,10 @@ struct SettingsScreen: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
+        .macFocusable()
+        #if os(macOS)
+        .focused($focus, equals: i)
+        #endif
     }
 }
 

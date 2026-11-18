@@ -57,6 +57,77 @@ struct MacWindow: NSViewRepresentable {
     }
 }
 
+/// keyList on the Mac. It reads key events itself: SwiftUI's onKeyPress never sees the arrows or Return while a
+/// focusable list button has focus (found in Mac UI testing). Esc and Space are left alone (onExitCommand, and Space
+/// presses the focused button).
+struct KeyList<K: Hashable>: ViewModifier {
+    let keys: [K]
+    let focus: FocusState<K?>.Binding
+    let horizontal: Bool
+    let onExit: ((MoveDirection) -> Void)?
+    let activate: (K) -> Void
+    @State private var monitor = KeyListMonitor<K>()
+
+    func body(content: Content) -> some View {
+        // A reference the event monitor reads at key time, so it always has this render's list and closures.
+        monitor.keys = keys
+        monitor.horizontal = horizontal
+        monitor.onExit = onExit
+        monitor.activate = activate
+        monitor.getFocus = { focus.wrappedValue }
+        monitor.setFocus = { focus.wrappedValue = $0 }
+        return content
+            .onAppear { monitor.start() }
+            .onDisappear { monitor.stop() }
+    }
+}
+
+final class KeyListMonitor<K: Hashable> {
+    var keys: [K] = []
+    var horizontal = false
+    var onExit: ((MoveDirection) -> Void)?
+    var activate: (K) -> Void = { _ in }
+    var getFocus: () -> K? = { nil }
+    var setFocus: (K) -> Void = { _ in }
+    private var token: Any?
+
+    func start() {
+        if token == nil { token = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] e in self?.handle(e) ?? e } }
+    }
+
+    func stop() {
+        if let token { NSEvent.removeMonitor(token) }
+        token = nil
+    }
+
+    /// nil when the key was used; the event, to pass it on, otherwise.
+    func handle(_ e: NSEvent) -> NSEvent? {
+        guard let current = getFocus(), e.modifierFlags.isDisjoint(with: [.command, .option, .control]) else { return e }
+        let d: MoveDirection
+        switch remoteKey(keyCode: e.keyCode) {
+        case .select:
+            if !e.isARepeat { activate(current) }
+            return nil
+        case .up: d = .up
+        case .down: d = .down
+        case .left: d = .left
+        case .right: d = .right
+        case .menu, nil: return e
+        }
+        switch nextFocus(keys, from: current, d, horizontal: horizontal) {
+        case .to(let k):
+            setFocus(k)
+            return nil
+        case .exit(let d):
+            guard let onExit else { return e }
+            onExit(d)
+            return nil
+        case .stay:
+            return e
+        }
+    }
+}
+
 /// One window, and closing it quits: that stops every stream, which frees the provider's connection slots.
 final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
