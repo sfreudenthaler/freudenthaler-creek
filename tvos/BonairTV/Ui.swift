@@ -1,5 +1,21 @@
 import SwiftUI
+#if os(tvOS)
 import UIKit
+
+typealias PlatformImage = UIImage
+
+extension Image {
+    init(platformImage: PlatformImage) { self.init(uiImage: platformImage) }
+}
+#else
+import AppKit
+
+typealias PlatformImage = NSImage
+
+extension Image {
+    init(platformImage: PlatformImage) { self.init(nsImage: platformImage) }
+}
+#endif
 
 // Port of Ui.kt plus the theme from MainActivity.kt: shared colours, the action menu, time labels and channel logos.
 
@@ -89,27 +105,27 @@ nonisolated func dayLabel(_ ms: Int64) -> String { dayFormat.string(from: Date(t
 struct Logo: View {
     let url: String?
     let session: URLSession
-    @State private var image: UIImage?
+    @State private var image: PlatformImage?
 
     var body: some View {
         ZStack {
-            if let image { Image(uiImage: image).resizable().scaledToFit() }
+            if let image { Image(platformImage: image).resizable().scaledToFit() }
         }
         .task(id: url) { image = await LogoCache.load(url, session) }
     }
 }
 
 private enum LogoCache {
-    static let cache: NSCache<NSString, UIImage> = {
-        let c = NSCache<NSString, UIImage>()
+    static let cache: NSCache<NSString, PlatformImage> = {
+        let c = NSCache<NSString, PlatformImage>()
         c.countLimit = 600
         return c
     }()
 
-    static func load(_ url: String?, _ session: URLSession) async -> UIImage? {
+    static func load(_ url: String?, _ session: URLSession) async -> PlatformImage? {
         guard let url, let u = URL(string: url), u.scheme?.hasPrefix("http") == true else { return nil }
         if let hit = cache.object(forKey: url as NSString) { return hit }
-        guard let data = try? await fetch(session, u, timeout: 15), let img = UIImage(data: data) else { return nil }
+        guard let data = try? await fetch(session, u, timeout: 15), let img = PlatformImage(data: data) else { return nil }
         cache.setObject(img, forKey: url as NSString)
         return img
     }
@@ -128,12 +144,15 @@ enum RemoteKey { case up, down, left, right, select, menu }
 /// SwiftUI owns focus placement and ignores UIKit focus requests, so a screen brings focus here by making
 /// this the only focusable view (see GuideScreen's railEnabled). The focus engine also skips views covered by
 /// another UIKit view, so keep this above any video layer.
-struct RemoteInput: UIViewRepresentable {
+struct RemoteInput {
     var enabled = true
     var canLeave: (RemoteKey) -> Bool = { _ in false }
     var onFocus: (Bool) -> Void = { _ in }
     let onKey: (RemoteKey) -> Void
+}
 
+#if os(tvOS)
+extension RemoteInput: UIViewRepresentable {
     func makeUIView(context: Context) -> RemoteInputView { RemoteInputView() }
 
     func updateUIView(_ v: RemoteInputView, context: Context) {
@@ -261,3 +280,4 @@ final class RemoteInputView: UIView {
         }
     }
 }
+#endif

@@ -33,7 +33,11 @@ final class Store {
     /// Channel ids, most recent first, max 20.
     private(set) var recents: [Int]
 
-    init(defaults: UserDefaults = .standard, keychainService: String = "com.sfreudenthaler.bonairtv") {
+    /// The bundle id, which on the Apple TV is the service it has always used. Mac Debug builds have their own
+    /// bundle id, so UI tests that reset the app never sign the installed Mac app out.
+    nonisolated static let defaultKeychainService = Bundle.main.bundleIdentifier ?? "com.sfreudenthaler.bonairtv"
+
+    init(defaults: UserDefaults = .standard, keychainService: String = defaultKeychainService) {
         self.defaults = defaults
         service = keychainService
         insecureTLS = defaults.bool(forKey: "insecure_tls")

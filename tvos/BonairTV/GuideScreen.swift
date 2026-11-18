@@ -296,7 +296,9 @@ struct GuideScreen: View {
                     Text("Search").font(.title3)
                     TextField("Channel or show", text: Bindable(state).query)
                         .autocorrectionDisabled()
+                        #if os(tvOS)
                         .textInputAutocapitalization(.never)
+                        #endif
                         .focused($searchFocused)
                 }
                 .padding(.trailing, 32)

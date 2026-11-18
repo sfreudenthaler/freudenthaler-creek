@@ -221,6 +221,7 @@ struct VideoSurface: View {
     }
 }
 
+#if os(tvOS)
 private struct PlayerLayer: UIViewRepresentable {
     let player: AVPlayer
 
@@ -241,3 +242,33 @@ final class PlayerView: UIView {
     override class var layerClass: AnyClass { AVPlayerLayer.self }
     var playerLayer: AVPlayerLayer { layer as! AVPlayerLayer }
 }
+#else
+private struct PlayerLayer: NSViewRepresentable {
+    let player: AVPlayer
+
+    func makeNSView(context: Context) -> PlayerView {
+        let v = PlayerView()
+        v.playerLayer.videoGravity = .resizeAspect
+        v.playerLayer.backgroundColor = NSColor.black.cgColor
+        v.playerLayer.player = player
+        return v
+    }
+
+    func updateNSView(_ v: PlayerView, context: Context) {
+        if v.playerLayer.player !== player { v.playerLayer.player = player }
+    }
+}
+
+final class PlayerView: NSView {
+    let playerLayer = AVPlayerLayer()
+
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        wantsLayer = true
+    }
+
+    required init?(coder: NSCoder) { fatalError("unused") }
+
+    override func makeBackingLayer() -> CALayer { playerLayer }
+}
+#endif

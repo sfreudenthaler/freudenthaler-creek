@@ -25,7 +25,10 @@ struct LoginScreen: View {
 
             VStack(alignment: .leading, spacing: 20) {
                 field("Server URL") {
-                    TextField("Server URL", text: $url).keyboardType(.URL).textContentType(.URL)
+                    TextField("Server URL", text: $url)
+                    #if os(tvOS)
+                        .keyboardType(.URL).textContentType(.URL)
+                    #endif
                 }
                 field("Username") {
                     TextField("Username", text: $user).textContentType(.username)
@@ -58,7 +61,10 @@ struct LoginScreen: View {
     private func field(_ label: String, @ViewBuilder _ content: () -> some View) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             Text(label).font(.callout).foregroundStyle(Theme.onSurfaceVariant)
-            content().autocorrectionDisabled().textInputAutocapitalization(.never)
+            content().autocorrectionDisabled()
+            #if os(tvOS)
+                .textInputAutocapitalization(.never)
+            #endif
         }
     }
 
