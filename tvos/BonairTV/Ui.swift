@@ -80,6 +80,9 @@ struct ActionMenu: View {
     var body: some View {
         ZStack {
             Color.black.opacity(0.65).ignoresSafeArea()
+            #if os(macOS)
+                .onTapGesture(perform: onDismiss) // a click outside the menu closes it
+            #endif
             VStack(alignment: .leading, spacing: 12) {
                 Text(title)
                     .font(Theme.title3)
@@ -94,6 +97,7 @@ struct ActionMenu: View {
                     } label: {
                         Text(actions[i].label).frame(maxWidth: .infinity, alignment: .leading)
                     }
+                    .macFocusable()
                     .focused($focused, equals: i)
                 }
             }
@@ -102,10 +106,82 @@ struct ActionMenu: View {
             .background(Theme.surface, in: RoundedRectangle(cornerRadius: 32))
             .overlay(RoundedRectangle(cornerRadius: 32).stroke(Theme.border, lineWidth: 2))
             .focusSection()
+            .keyList(Array(actions.indices), focus: $focused) { i in
+                actions[i].run()
+                onDismiss()
+            }
         }
         .onExitCommand(perform: onDismiss)
         .defaultFocus($focused, 0)
         .onAppear { focused = 0 }
+    }
+}
+
+// MARK: Mac keyboard focus
+
+nonisolated enum MoveDirection { case up, down, left, right }
+
+nonisolated enum FocusStep<K: Hashable>: Equatable { case to(K), exit(MoveDirection), stay }
+
+/// Where focus goes from `from` in a list of `keys` laid out in order, down (or right when horizontal): the
+/// neighbour along the list, or out of it past either end or sideways. Nothing focused yet: the first key.
+nonisolated func nextFocus<K: Hashable>(_ keys: [K], from: K?, _ d: MoveDirection, horizontal: Bool = false) -> FocusStep<K> {
+    guard let first = keys.first else { return .stay }
+    guard let from, let i = keys.firstIndex(of: from) else { return .to(first) }
+    switch d {
+    case horizontal ? .left : .up: return i > 0 ? .to(keys[i - 1]) : .exit(d)
+    case horizontal ? .right : .down: return i < keys.count - 1 ? .to(keys[i + 1]) : .exit(d)
+    default: return .exit(d)
+    }
+}
+
+extension View {
+    /// The Mac's stand-in for tvOS's focus engine in a list of buttons. The arrow keys move `focus` through `keys`
+    /// (Up/Down, or Left/Right when horizontal) and Return activates the focused key. A move out of the list goes to
+    /// `onExit` when there is one; otherwise the key goes on, so a row's own onMoveCommand (the EPG offset) gets it.
+    /// tvOS's focus engine already does all this, so there it changes nothing.
+    @ViewBuilder
+    func keyList<K: Hashable>(_ keys: [K], focus: FocusState<K?>.Binding, horizontal: Bool = false,
+                              onExit: ((MoveDirection) -> Void)? = nil, activate: @escaping (K) -> Void) -> some View {
+        #if os(macOS)
+        onKeyPress(keys: [.upArrow, .downArrow, .leftArrow, .rightArrow, .return]) { press in
+            let d: MoveDirection
+            switch press.key {
+            case .return:
+                guard let k = focus.wrappedValue else { return .ignored }
+                activate(k)
+                return .handled
+            case .upArrow: d = .up
+            case .downArrow: d = .down
+            case .leftArrow: d = .left
+            default: d = .right
+            }
+            switch nextFocus(keys, from: focus.wrappedValue, d, horizontal: horizontal) {
+            case .to(let k):
+                focus.wrappedValue = k
+                return .handled
+            case .exit(let d):
+                guard let onExit else { return .ignored }
+                onExit(d)
+                return .handled
+            case .stay:
+                return .ignored
+            }
+        }
+        #else
+        self
+        #endif
+    }
+
+    /// Lets a button take keyboard focus on the Mac without the system's Full Keyboard Access setting, showing focus
+    /// the tvOS way (TVButtonStyle, RailStyle) instead of a focus ring. tvOS buttons are always focusable.
+    @ViewBuilder
+    func macFocusable() -> some View {
+        #if os(macOS)
+        focusable(interactions: .activate).focusEffectDisabled()
+        #else
+        self
+        #endif
     }
 }
 

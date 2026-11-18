@@ -44,7 +44,7 @@ struct PlayerScreen: View {
                 Banner(app: app, ch: ch).id(ch.id).frame(maxHeight: .infinity, alignment: .bottom)
             }
             // Above the video: the focus engine won't focus a view another UIKit view covers.
-            RemoteInput(enabled: !menu, onKey: key)
+            RemoteInput(enabled: !menu, onClick: { _, right in key(right ? .menu : .select) }, onKey: key)
             if menu {
                 ActionMenu(
                     title: ch.name,

@@ -23,3 +23,22 @@ import Testing
     #expect(s.feed(dx: 130, dy: 0, precise: true) == .left)
     #expect(s.feed(dx: 0, dy: 1, precise: false) == .up) // a mouse-wheel notch
 }
+
+@Test func focusMovesAlongAndExitsAtTheEnds() {
+    let k = ["a", "b", "c"]
+    #expect(nextFocus(k, from: nil, .down) == .to("a"))
+    #expect(nextFocus(k, from: "a", .down) == .to("b"))
+    #expect(nextFocus(k, from: "a", .up) == .exit(.up))
+    #expect(nextFocus(k, from: "c", .down) == .exit(.down))
+    #expect(nextFocus(k, from: "b", .right) == .exit(.right))
+    #expect(nextFocus(k, from: "a", .right, horizontal: true) == .to("b"))
+    #expect(nextFocus([String](), from: nil, .down) == .stay)
+}
+
+@Test func clicksFindTheirTile() {
+    #expect(multiTile(at: CGPoint(x: 0.2, y: 0.2), pip: false) == 0)
+    #expect(multiTile(at: CGPoint(x: 0.8, y: 0.8), pip: false) == 3)
+    #expect(multiTile(at: CGPoint(x: 0.8, y: 0.8), pip: true) == 1)
+    #expect(multiTile(at: CGPoint(x: 0.5, y: 0.5), pip: true) == 0)
+    #expect(multiTile(at: CGPoint(x: 0.99, y: 0.99), pip: true) == 0) // in the inset's 32 pt margin
+}
