@@ -9,10 +9,31 @@ private let BUCKET = 20 // EPG is queried per bucket of rows...
 private let BUFFER = 30 // ...plus this many rows either side
 private let RAIL_W: CGFloat = 340
 private let CHANNEL_W: CGFloat = 380
-private let ROW_H: CGFloat = 92
+private nonisolated let ROW_H: CGFloat = 92
+private nonisolated let TIME_H: CGFloat = 52 // the grid's time header
 private let HEADER_H: CGFloat = 230
 
 // Rail keys. Categories are "cat:<id>".
+/// The guide row under a click at y points from the top of the grid (its time header included), with the rows
+/// scrolled by scrollY. Nil over the time header or past the last row.
+nonisolated func guideRow(y: CGFloat, scrollY: CGFloat, count: Int) -> Int? {
+    guard y >= TIME_H else { return nil }
+    let row = Int((y - TIME_H + scrollY) / ROW_H)
+    return row < count ? row : nil
+}
+
+private extension View {
+    /// The grid's RemoteInput: behind the rows on tvOS, where it only needs focus; over them on the Mac, where it also
+    /// takes the clicks (rows don't).
+    @ViewBuilder func remoteInputLayer(_ input: RemoteInput) -> some View {
+        #if os(macOS)
+        overlay(input)
+        #else
+        background(input)
+        #endif
+    }
+}
+
 private let SETTINGS = "settings"
 private let SEARCH = "search"
 private let MULTI = "multi"
@@ -139,6 +160,10 @@ struct GuideScreen: View {
     @State private var restoreRail = false
     @FocusState private var railFocus: String?
     @FocusState private var searchFocused: Bool
+    // Mac only: the grid's scroll position (to find the row under a click), and requests for keyboard focus.
+    @State private var scrollY: CGFloat = 0
+    @State private var gridFocusToken = 0
+    @State private var firstResultToken = 0
 
     private var search: Bool { state.catKey == SEARCH }
 
@@ -183,7 +208,11 @@ struct GuideScreen: View {
                     if search {
                         SearchResults(app: app, query: state.query, channels: searchChannels, shows: shows, now: now,
                                       onChannel: { i in pickMode ? onPick(searchChannels[i]) : onPlay(searchChannels, i) },
-                                      onShow: playShow)
+                                      onShow: playShow,
+                                      focusFirst: firstResultToken,
+                                      onExit: { d in
+                                          if d == .up { searchFocused = true } else if d == .left { railFocus = SEARCH }
+                                      })
                     } else if list.isEmpty {
                         Message(text: emptyText)
                     } else {
@@ -235,27 +264,35 @@ struct GuideScreen: View {
 
     private var railView: some View {
         ScrollView {
-            LazyVStack(alignment: .leading, spacing: 4) {
+            ListStack(spacing: 4) {
                 ForEach(rail, id: \.0) { key, label in
                     Button {
-                        switch key {
-                        case SETTINGS: onSettings()
-                        case MULTI: onMulti()
-                        case SEARCH: select(key); searchFocused = true
-                        default: select(key); railEnabled = false
-                        }
+                        railAction(key)
                     } label: {
                         Text(label).lineLimit(1)
                     }
                     .buttonStyle(RailStyle(selected: key == state.catKey))
+                    .macFocusable()
                     .focused($railFocus, equals: key)
+                    #if os(macOS)
+                    .id(key)
+                    #endif
                 }
             }
             .padding(.vertical, 8)
         }
+        .scrollsToFocus(railFocus)
         .frame(width: RAIL_W)
-        .disabled(!railEnabled && showsGrid)
+        #if os(tvOS)
+        .disabled(!railEnabled && showsGrid) // the Mac has no focus engine to steer, and the rail must stay clickable
+        #endif
         .focusSection()
+        .keyList(rail.map(\.0), focus: $railFocus, onExit: { d in
+            if d == .right && showsGrid { focusGrid() }
+        }, activate: railAction)
+        #if os(macOS)
+        .onAppear { if !showsGrid { railFocus = state.catKey } } // no grid to start in
+        #endif
         .onChange(of: railFocus) { _, key in
             guard let key else { return }
             if restoreRail {
@@ -271,6 +308,26 @@ struct GuideScreen: View {
     }
 
     private var showsGrid: Bool { !search && !list.isEmpty }
+
+    private func railAction(_ key: String) {
+        switch key {
+        case SETTINGS: onSettings()
+        case MULTI: onMulti()
+        case SEARCH: select(key); searchFocused = true
+        default:
+            select(key)
+            railEnabled = false
+            #if os(macOS)
+            if showsGrid { focusGrid() } // tvOS gets there by disabling the rail
+            #endif
+        }
+    }
+
+    /// Mac: keyboard focus from the rail to the grid's RemoteInput.
+    private func focusGrid() {
+        railFocus = nil
+        gridFocusToken += 1
+    }
 
     private func select(_ key: String) {
         if key == state.catKey { return }
@@ -293,22 +350,29 @@ struct GuideScreen: View {
         HStack(alignment: .top) {
             if search {
                 VStack(alignment: .leading, spacing: 12) {
-                    Text("Search").font(.title3)
+                    Text("Search").font(Theme.title3)
                     TextField("Channel or show", text: Bindable(state).query)
                         .autocorrectionDisabled()
+                        #if os(tvOS)
                         .textInputAutocapitalization(.never)
+                        #endif
                         .focused($searchFocused)
+                        #if os(macOS)
+                        // Return goes on to the results. Down stays the field's own (caret to the end), as in any Mac
+                        // text field: its editor takes the arrow keys before SwiftUI sees them.
+                        .onSubmit { firstResultToken += 1 }
+                        #endif
                 }
                 .padding(.trailing, 32)
             } else {
                 VStack(alignment: .leading, spacing: 6) {
-                    if pickMode { Text("Pick a channel").font(.title3).foregroundStyle(Theme.primary) }
+                    if pickMode { Text("Pick a channel").font(Theme.title3).foregroundStyle(Theme.primary) }
                     if let (ch, p) = focused {
-                        Text("\(ch.num)  \(ch.name)").font(.callout).foregroundStyle(Theme.primary).lineLimit(1)
-                        Text(p?.title ?? "No information").font(.title2).lineLimit(1)
+                        Text("\(ch.num)  \(ch.name)").font(Theme.callout).foregroundStyle(Theme.primary).lineLimit(1)
+                        Text(p?.title ?? "No information").font(Theme.title2).lineLimit(1)
                         if let p {
-                            Text("\(hhmm(p.start))–\(hhmm(p.end))").font(.callout).foregroundStyle(Theme.onSurfaceVariant)
-                            Text(p.description).font(.callout).foregroundStyle(Theme.onSurfaceVariant).lineLimit(pickMode ? 1 : 2)
+                            Text("\(hhmm(p.start))–\(hhmm(p.end))").font(Theme.callout).foregroundStyle(Theme.onSurfaceVariant)
+                            Text(p.description).font(Theme.callout).foregroundStyle(Theme.onSurfaceVariant).lineLimit(pickMode ? 1 : 2)
                         }
                     }
                 }
@@ -316,8 +380,8 @@ struct GuideScreen: View {
             }
             Spacer(minLength: 0)
             VStack(alignment: .trailing) {
-                Text(hhmm(now)).font(.title2)
-                if app.epgRefreshing { Text("Updating guide…").font(.callout).foregroundStyle(Theme.onSurfaceVariant) }
+                Text(hhmm(now)).font(Theme.title2)
+                if app.epgRefreshing { Text("Updating guide…").font(Theme.callout).foregroundStyle(Theme.onSurfaceVariant) }
             }
         }
     }
@@ -349,6 +413,9 @@ struct GuideScreen: View {
                         }
                     }
                     .scrollDisabled(true)
+                    #if os(macOS)
+                    .onScrollGeometryChange(for: CGFloat.self, of: { $0.contentOffset.y }) { _, y in scrollY = y }
+                    #endif
                     .onChange(of: r) { _, row in scroller.scrollTo(row) }
                     .onAppear { scroller.scrollTo(r) }
                     .overlay(alignment: .topLeading) {
@@ -359,7 +426,7 @@ struct GuideScreen: View {
                     }
                 }
             }
-            .background(
+            .remoteInputLayer(
                 RemoteInput(
                     enabled: menuFor == nil,
                     canLeave: { k in
@@ -372,6 +439,13 @@ struct GuideScreen: View {
                         gridFocused = focused
                         if focused { railEnabled = true }
                     },
+                    onLeave: { _ in railFocus = state.catKey },
+                    onClick: { p, right in
+                        guard let row = guideRow(y: p.y * geo.size.height, scrollY: scrollY, count: list.count) else { return }
+                        state.row = row
+                        gridKey(right ? .menu : .select, list: list, base: base, maxStart: maxStart)
+                    },
+                    takeFocus: gridFocusToken,
                     onKey: { gridKey($0, list: list, base: base, maxStart: maxStart) }
                 )
             )
@@ -446,7 +520,7 @@ private struct RailStyle: ButtonStyle {
 
         var body: some View {
             label
-                .font(.callout)
+                .font(Theme.callout)
                 .padding(.horizontal, 20)
                 .padding(.vertical, 12)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -464,19 +538,19 @@ private struct TimeHeader: View {
 
     var body: some View {
         HStack(spacing: 0) {
-            Text(dayLabel(ws)).font(.callout).foregroundStyle(Theme.onSurfaceVariant)
+            Text(dayLabel(ws)).font(Theme.callout).foregroundStyle(Theme.onSurfaceVariant)
                 .frame(width: CHANNEL_W, alignment: .leading).padding(.leading, 12)
             ZStack(alignment: .leading) {
                 ForEach(0..<Int(SPAN / SLOT), id: \.self) { i in
                     let x = CGFloat(Int64(i) * SLOT) * ptPerMs
                     Rectangle().fill(Theme.border).frame(width: 1).offset(x: x)
-                    Text(hhmm(ws + Int64(i) * SLOT)).font(.callout).foregroundStyle(Theme.onSurfaceVariant).offset(x: x + 12)
+                    Text(hhmm(ws + Int64(i) * SLOT)).font(Theme.callout).foregroundStyle(Theme.onSurfaceVariant).offset(x: x + 12)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .clipped()
         }
-        .frame(height: 52)
+        .frame(height: TIME_H)
     }
 }
 
@@ -495,7 +569,7 @@ private struct ChannelRow: View {
         let we = ws + SPAN
         HStack(spacing: 0) {
             HStack(spacing: 14) {
-                Text("\(ch.num)").font(.callout).foregroundStyle(Theme.onSurfaceVariant).frame(width: 72, alignment: .leading)
+                Text("\(ch.num)").font(Theme.callout).foregroundStyle(Theme.onSurfaceVariant).frame(width: 72, alignment: .leading)
                 Logo(url: ch.icon, session: app.session).frame(width: 72, height: 54)
                 Text(ch.name).font(.system(size: 26)).lineLimit(2)
                 Spacer(minLength: 0)
@@ -547,6 +621,11 @@ private struct SearchResults: View {
     let now: Int64
     let onChannel: (Int) -> Void
     let onShow: (Channel) -> Void
+    /// Mac: each change focuses the first result.
+    var focusFirst = 0
+    /// Mac: Up from the first result, or Left from any.
+    var onExit: (MoveDirection) -> Void = { _ in }
+    @FocusState private var focus: Int?
 
     var body: some View {
         if query.trimmingCharacters(in: .whitespaces).isEmpty {
@@ -555,40 +634,55 @@ private struct SearchResults: View {
             Message(text: "No matches")
         } else {
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: 8) {
+                ListStack(spacing: 8) {
                     if !channels.isEmpty { section("Channels") }
                     ForEach(channels.indices, id: \.self) { i in
-                        row(channels[i], title: channels[i].name, detail: nil) { onChannel(i) }
+                        row(channels[i], title: channels[i].name, detail: nil, at: i) { onChannel(i) }
                     }
                     if !shows.isEmpty { section("Shows") }
                     ForEach(shows.indices, id: \.self) { i in
                         let (p, ch) = shows[i]
-                        row(ch, title: p.title, detail: "\(showTime(p, now: now)) · \(ch.name)") { onShow(ch) }
+                        row(ch, title: p.title, detail: "\(showTime(p, now: now)) · \(ch.name)", at: channels.count + i) { onShow(ch) }
                     }
                 }
                 .padding(.vertical, 8)
             }
+            .scrollsToFocus(focus)
             .focusSection()
+            .keyList(Array(0..<(channels.count + shows.count)), focus: $focus, onExit: { d in
+                if d == .up || d == .left { onExit(d) }
+            }, activate: activate)
+            .onChange(of: focusFirst) { focus = 0 }
         }
     }
 
     private func section(_ title: String) -> some View {
-        Text(title).font(.headline).foregroundStyle(Theme.primary).padding(.top, 16).padding(.leading, 12)
+        Text(title).font(Theme.headline).foregroundStyle(Theme.primary).padding(.top, 16).padding(.leading, 12)
     }
 
-    private func row(_ ch: Channel, title: String, detail: String?, action: @escaping () -> Void) -> some View {
+    /// Results are numbered channels first, then shows.
+    private func activate(_ i: Int) {
+        if i < channels.count { onChannel(i) } else { onShow(shows[i - channels.count].1) }
+    }
+
+    private func row(_ ch: Channel, title: String, detail: String?, at i: Int, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             HStack(spacing: 20) {
                 Logo(url: ch.icon, session: app.session).frame(width: 72, height: 54)
                 VStack(alignment: .leading, spacing: 4) {
                     Text(title).lineLimit(1)
-                    if let detail { Text(detail).font(.callout).foregroundStyle(.secondary).lineLimit(1) }
+                    if let detail { Text(detail).font(Theme.callout).foregroundStyle(.secondary).lineLimit(1) }
                 }
                 Spacer()
-                Text("\(ch.num)").font(.callout)
+                Text("\(ch.num)").font(Theme.callout)
             }
             .frame(maxWidth: .infinity)
         }
+        .macFocusable()
+        #if os(macOS)
+        .focused($focus, equals: i)
+        .id(i)
+        #endif
     }
 }
 
@@ -596,7 +690,7 @@ private struct Message: View {
     let text: String
 
     var body: some View {
-        Text(text).font(.title3).foregroundStyle(Theme.onSurfaceVariant)
+        Text(text).font(Theme.title3).foregroundStyle(Theme.onSurfaceVariant)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }

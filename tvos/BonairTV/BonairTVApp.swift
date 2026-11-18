@@ -5,6 +5,9 @@ import SwiftUI
 @main
 struct BonairTVApp: App {
     @State private var app: AppModel
+    #if os(macOS)
+    @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
+    #endif
 
     init() {
         // ponytail: test hook. UI tests start from a signed-out app with no guide.
@@ -16,9 +19,21 @@ struct BonairTVApp: App {
     }
 
     var body: some Scene {
+        #if os(macOS)
+        // One window: a second would play its own streams against the account's limit.
+        Window("BonairTV", id: "main") {
+            TVCanvas { RootView(app: app) }
+                .frame(minWidth: 960, minHeight: 540)
+                .background(MacWindow())
+                .preferredColorScheme(.dark)
+        }
+        .defaultSize(width: 1280, height: 720)
+        .windowResizability(.contentMinSize)
+        #else
         WindowGroup {
             RootView(app: app).preferredColorScheme(.dark)
         }
+        #endif
     }
 }
 
@@ -62,6 +77,23 @@ struct RootView: View {
             screen
         }
         .task { if app.signedIn { load() } }
+        #if os(macOS)
+        .toolbar {
+            // ‹ Back in the title bar, outside the TV layout, for the trackpad. It does what Esc does: cancelOperation
+            // goes up the responder chain to the screen's onExitCommand. Always there, so the title bar never jumps.
+            ToolbarItem(placement: .navigation) {
+                Button {
+                    NSApp.sendAction(#selector(NSResponder.cancelOperation(_:)), to: nil, from: nil)
+                } label: {
+                    Label("Back", systemImage: "chevron.left")
+                }
+                .buttonStyle(.automatic)
+                .font(.body)
+                .opacity(stack.count > 1 ? 1 : 0)
+                .disabled(stack.count <= 1)
+            }
+        }
+        #endif
         .onChange(of: phase) { _, p in
             // tvOS resumes the app rather than relaunching it, so check the guide's age on every return.
             // refreshEpg's 12-hour rule decides whether to download.
@@ -164,7 +196,7 @@ private struct Loading: View {
     var body: some View {
         VStack(spacing: 32) {
             ProgressView()
-            Text("Loading channels…").font(.title3)
+            Text("Loading channels…").font(Theme.title3)
         }
     }
 }
@@ -177,13 +209,18 @@ private struct LoadError: View {
 
     var body: some View {
         VStack(spacing: 28) {
-            Text("Couldn't load channels").font(.title2)
-            Text(message).font(.title3).foregroundStyle(Theme.error).multilineTextAlignment(.center).frame(maxWidth: 1280)
-            Text("Press OK to retry").font(.callout).foregroundStyle(Theme.onSurfaceVariant)
+            Text("Couldn't load channels").font(Theme.title2)
+            Text(message).font(Theme.title3).foregroundStyle(Theme.error).multilineTextAlignment(.center).frame(maxWidth: 1280)
+            Text("Press OK to retry").font(Theme.callout).foregroundStyle(Theme.onSurfaceVariant)
             // Settings is the way out for TLS or account problems (certificate toggle, sign out).
             HStack(spacing: 32) {
-                Button("Retry", action: onRetry).focused($retryFocused)
-                Button("Settings", action: onSettings)
+                Button("Retry", action: onRetry)
+                    .macFocusable()
+                    .focused($retryFocused)
+                #if os(macOS)
+                    .keyboardShortcut(.defaultAction) // "Press OK to retry": Return
+                #endif
+                Button("Settings", action: onSettings).macFocusable()
             }
         }
         .padding(96)
