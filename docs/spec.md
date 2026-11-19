@@ -21,7 +21,7 @@ Both talk to the same panel and are tested against the same fake panel (`tools/f
 | ☰ menu | The ☰ button; on remotes without one (Bell), hold OK | Siri Remote: hold the clickpad, or press Play/Pause. Mac: Space or right-click |
 | Moving and selecting | D-pad and OK. CH+ / CH− zap in the player | Siri Remote clickpad or swipes. Mac: arrow keys, two-finger scroll, Return or a click |
 | Back | Back | Back. Mac: Esc, or ‹ Back in the title bar |
-| Window | Full screen | Apple TV: full screen. Mac: a window whose picture, below the title bar, stays 16:9 at any size, down to 480×270. Keep on Top (View menu, ⇧⌘T, or the pin in the title bar) floats it above other apps. Hide Title Bar (View menu, ⌥⌘T; on until turned off) gives the whole window to the picture; the bar comes back over it while the pointer is near the top. Full screen hides the bar the same way |
+| Window | Full screen | Apple TV: full screen. Mac: a window whose picture, below the title bar, stays 16:9 at any size, down to 480×270. Keep on Top (View menu, ⇧⌘T, or the pin in the title bar) floats it above other apps. Hide Title Bar (View menu, ⌥⌘T; on until turned off) gives the whole window to the picture; the bar comes back over it while the pointer is near the top. Full screen hides the bar the same way, and hides the pointer after 3 s without moving |
 | Settings and password | `SharedPreferences`; the password is AES-GCM with an Android Keystore key | `UserDefaults`; the password is in the Keychain |
 | "Allow invalid certificates" | API, streams and logos | Sign-in, guide and logos. Video always checks certificates |
 | Install | Sideloaded APK from the GitHub release | Apple TV: `tvos/install.sh` from a Mac, weekly (a free team's signature lasts 7 days). Mac: `tvos/install-mac.sh`, which doesn't expire |
@@ -141,9 +141,9 @@ All requests go to `{server}/player_api.php?username=&password=[&action=]`.
 - **Channels:** `get_live_streams`, all of them in one call, grouped locally. Fields: `stream_id`, `name`, `stream_icon`, `epg_channel_id`, `category_id` and `num`.
   - Numbers and IDs may arrive as strings, ints or null. Blank strings become null.
   - A number out of range, like `1e20`, counts as missing, here and at login: `num` becomes 0 and `max_connections` 1.
-- **Stream URL:** `{server}/live/{user}/{pass}/{stream_id}.{m3u8|ts}`, with the user and password URL-encoded.
-  - Auto mode tries `m3u8` first and falls back to `ts` once on a source error.
-  - If `allowed_output_formats` doesn't list `m3u8`, Auto uses `ts`.
+- **Stream URL:** `{server}/live/{user}/{pass}/{stream_id}.{m3u8|ts}`, with the user and password URL-encoded. Apple always uses `m3u8` (see [Platform differences](#platform-differences)).
+  - Android: Auto mode tries `m3u8` first and falls back to `ts` once on a source error.
+  - Android: if `allowed_output_formats` doesn't list `m3u8`, Auto uses `ts`. Apple refuses the sign-in instead, because it can't play `ts`.
 - **Guide:** `xmltv.php` is at `{server}/xmltv.php?username=&password=`.
 - **User agent:** the constant `BonairTV/0.1`. Make it configurable only if the panel rejects it.
 - **Never log URLs.** The credentials are in the path.
@@ -162,7 +162,9 @@ All requests go to `{server}/player_api.php?username=&password=[&action=]`.
 
 ## Networking and security
 - Cleartext is allowed (`usesCleartextTraffic="true"` on Android, `NSAllowsArbitraryLoads` on Apple). Many panels redirect `/live` to plain HTTP, and logos are often HTTP.
-- "Allow invalid certificates" is **off by default**. When on, the shared OkHttp client trusts any certificate and hostname. It covers the API, streams and logos, because streams are often redirected to load-balancer hosts.
+- "Allow invalid certificates" is **off by default**. What it covers differs by app (see [Platform differences](#platform-differences)).
+  - Android: when on, the shared OkHttp client trusts any certificate and hostname. It covers the API, streams and logos, because streams are often redirected to load-balancer hosts.
+  - Apple: it covers sign-in, the guide and logos. Video always checks certificates.
 - The password is encrypted with the Keystore on Android and kept in the Keychain on Apple. Nothing sensitive goes to logs.
 - No analytics and no third-party endpoints.
 
@@ -193,7 +195,7 @@ The two apps have the same files, by role.
 - The research estimates 4×720p is realistic on the MT8696T and 4×1080p30 is plausible but unproven.
 - Background tiles use `setMaxVideoSize(1280,720)`, `setMaxVideoBitrate(3_000_000)` and smaller buffers. This only helps when HLS offers more than one variant.
 - Tiles start one at a time, about 300 ms apart.
-- The PiP inset's SurfaceView uses `setZOrderMediaOverlay(true)` so it draws above the main video.
+- Android: the PiP inset's SurfaceView uses `setZOrderMediaOverlay(true)` so it draws above the main video.
 - If 4-up stutters on the device, the next step is an automatic tile-quality step-down. It is not built in v1.
 
 ## Test on the real device and panel
