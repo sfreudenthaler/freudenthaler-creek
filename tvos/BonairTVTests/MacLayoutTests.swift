@@ -185,7 +185,7 @@ private func keyDown(_ code: UInt16) -> NSEvent {
 @MainActor @Test func pointerNearTheTopRevealsTheBar() throws {
     let hook = MacWindowHook(frame: NSRect(x: 0, y: 0, width: 640, height: 360))
     hook.updateTrackingAreas()
-    let area = try #require(hook.trackingAreas.first)
+    let area = try #require(hook.trackingAreas.first { $0.options.contains(.mouseEnteredAndExited) })
     #expect(area.rect == NSRect(x: 0, y: 300, width: 640, height: 60))
 }
 
@@ -201,5 +201,35 @@ private func keyDown(_ code: UInt16) -> NSEvent {
     #expect(barShows(window))
     NotificationCenter.default.post(name: NSWindow.didExitFullScreenNotification, object: window)
     #expect(!barShows(window))
+}
+/// #31: in full screen the pointer hides after a few seconds without moving, so it doesn't sit on the picture. A move
+/// starts the count again; in a window it never hides.
+@MainActor @Test func fullScreenHidesAnIdlePointer() async throws {
+    let window = titledWindow(width: 640)
+    let hook = MacWindowHook()
+    var hidden = 0
+    hook.idleDelay = 0.05
+    hook.hidePointer = { hidden += 1 }
+    window.contentView?.addSubview(hook)
+    let move = try #require(NSEvent.mouseEvent(with: .mouseMoved, location: .zero, modifierFlags: [], timestamp: 0,
+                                               windowNumber: 0, context: nil, eventNumber: 0, clickCount: 0, pressure: 0))
+
+    hook.mouseMoved(with: move)
+    try await Task.sleep(for: .milliseconds(150))
+    #expect(hidden == 0) // in a window
+
+    NotificationCenter.default.post(name: NSWindow.willEnterFullScreenNotification, object: window)
+    try await Task.sleep(for: .milliseconds(150))
+    #expect(hidden == 1)
+
+    hook.mouseMoved(with: move) // the pointer is back; count again
+    #expect(hidden == 1)
+    try await Task.sleep(for: .milliseconds(150))
+    #expect(hidden == 2)
+
+    NotificationCenter.default.post(name: NSWindow.didExitFullScreenNotification, object: window)
+    hook.mouseMoved(with: move)
+    try await Task.sleep(for: .milliseconds(150))
+    #expect(hidden == 2)
 }
 #endif
