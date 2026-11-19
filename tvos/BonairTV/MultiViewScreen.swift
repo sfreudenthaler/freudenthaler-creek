@@ -1,5 +1,17 @@
 import SwiftUI
 
+/// The PiP inset's size and its margin from the bottom-right corner of the 1920×1080 screen.
+private nonisolated let INSET = CGSize(width: 1920 * 0.3, height: 1920 * 0.3 * 9 / 16)
+private nonisolated let INSET_PAD: CGFloat = 32
+
+/// The tile under a click at a point normalized to the screen: quad is 2×2; in PiP the inset is tile 1 and everything
+/// else is the main tile.
+nonisolated func multiTile(at p: CGPoint, pip: Bool) -> Int {
+    guard pip else { return (p.y < 0.5 ? 0 : 2) + (p.x < 0.5 ? 0 : 1) }
+    let inset = CGRect(x: 1920 - INSET_PAD - INSET.width, y: 1080 - INSET_PAD - INSET.height, width: INSET.width, height: INSET.height)
+    return inset.contains(CGPoint(x: p.x * 1920, y: p.y * 1080)) ? 1 : 0
+}
+
 /// Port of MultiViewScreen.kt: multi-view from app.tiles and app.layout (quad or PiP); see docs/spec.md.
 /// Select on an empty tile calls [onPick] with that tile's index; on a filled tile, [onFullscreen].
 /// Hold Select or press Play/Pause for Change channel, Remove, Switch layout and Swap (PiP only). Back calls [onBack].
@@ -22,8 +34,8 @@ struct MultiViewScreen: View {
             if pip {
                 tile(0, inset: false)
                 tile(1, inset: true)
-                    .frame(width: 1920 * 0.3, height: 1920 * 0.3 * 9 / 16)
-                    .padding(32)
+                    .frame(width: INSET.width, height: INSET.height)
+                    .padding(INSET_PAD)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
             } else {
                 Grid(horizontalSpacing: 8, verticalSpacing: 8) {
@@ -34,7 +46,7 @@ struct MultiViewScreen: View {
                 .padding(8)
             }
             // Above the video: the focus engine won't focus a view another UIKit view covers.
-            RemoteInput(enabled: !menu, onKey: key)
+            RemoteInput(enabled: !menu, onClick: click, onKey: key)
             if menu { tileMenu }
         }
         .background(.black)
@@ -97,6 +109,19 @@ struct MultiViewScreen: View {
         }
     }
 
+    /// Mac: a click focuses a tile, or selects the one already focused; a right-click opens that tile's menu.
+    private func click(_ p: CGPoint, right: Bool) {
+        let i = multiTile(at: p, pip: pip)
+        if right {
+            app.multiFocus = i
+            key(.menu)
+        } else if i == app.multiFocus {
+            key(.select)
+        } else {
+            app.multiFocus = i
+        }
+    }
+
     private var tileMenu: some View {
         let i = app.multiFocus
         let ch = app.tiles[i]
@@ -127,14 +152,14 @@ private struct Tile: View {
         ZStack {
             if !playable {
                 Color(hex: 0x1A1A1A)
-                Text("Connection limit").font(.caption).foregroundStyle(.gray)
+                Text("Connection limit").font(Theme.caption).foregroundStyle(.gray)
             } else if let ch {
                 VideoSurface(player: player)
                 if let error = player.error {
-                    Text(error).font(.caption).multilineTextAlignment(.center).padding(16)
+                    Text(error).font(Theme.caption).multilineTextAlignment(.center).padding(16)
                 }
                 Text(ch.name)
-                    .font(.caption)
+                    .font(Theme.caption)
                     .lineLimit(1)
                     .padding(.horizontal, 12)
                     .padding(.vertical, 4)
@@ -146,7 +171,7 @@ private struct Tile: View {
             } else {
                 Color(hex: 0x1A1A1A)
                 Text(inset ? "Select to pick" : "Press Select to pick a channel")
-                    .font(.caption).multilineTextAlignment(.center).padding(16)
+                    .font(Theme.caption).multilineTextAlignment(.center).padding(16)
             }
         }
         .foregroundStyle(.white)

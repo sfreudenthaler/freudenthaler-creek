@@ -1,3 +1,4 @@
+#if os(tvOS)
 import Testing
 import UIKit
 @testable import BonairTV
@@ -27,3 +28,4 @@ private final class FakePan: UIPanGestureRecognizer {
     swipeDown()
     #expect(keys == [])
 }
+#endif

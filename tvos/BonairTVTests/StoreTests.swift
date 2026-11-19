@@ -47,3 +47,14 @@ private func freshStore() -> (Store, UserDefaults, String) {
     #expect(s.epgOffsetHours == -12)
     #expect(Store(defaults: defaults, keychainService: service).epgOffsetHours == -12)
 }
+
+/// Mac UI tests reset the app under test, so the Mac's Debug build must keep its own sign-in, apart from the
+/// installed Release app. The Apple TVs keep the service they've always used, so they stay signed in.
+@Test func macDebugUsesItsOwnKeychainService() {
+    #expect(Store.defaultKeychainService == Bundle.main.bundleIdentifier)
+    #if os(macOS)
+    #expect(Bundle.main.bundleIdentifier == "com.sfreudenthaler.bonairtv.debug")
+    #else
+    #expect(Bundle.main.bundleIdentifier == "com.sfreudenthaler.bonairtv")
+    #endif
+}

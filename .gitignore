@@ -10,3 +10,5 @@ local.properties
 # Apple TV
 tvos/Local.xcconfig
 tvos/build/
+tvos/build-mac/
+xcuserdata/

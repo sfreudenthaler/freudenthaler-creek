@@ -1,3 +1,4 @@
+#if os(tvOS)
 import XCTest
 
 /// End-to-end checks against the fake panel: `python3 tools/fake_xtream.py` must be running on localhost:8080.
@@ -178,3 +179,4 @@ final class SmokeTests: XCTestCase {
         XCTAssertTrue(app.descendants(matching: .any)["guide"].waitForExistence(timeout: 5), "Back didn't return to the guide")
     }
 }
+#endif

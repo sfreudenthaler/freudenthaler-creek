@@ -1,6 +1,6 @@
 # BonairTV
 
-An Xtream Codes IPTV client for Amazon Fire TV and Apple TV. It has live TV, an EPG guide, and multi-view (2×2 quad, or picture-in-picture). There's no store listing and no DVR. The Fire TV app is a sideloaded APK; the Apple TV app is installed from a Mac (see [Apple TV](#apple-tv)).
+An Xtream Codes IPTV client for Amazon Fire TV and Apple TV. It has live TV, an EPG guide, and multi-view (2×2 quad, or picture-in-picture). There's no store listing and no DVR. The Fire TV app is a sideloaded APK; the Apple TV app is installed from a Mac (see [Apple TV](#apple-tv)), which can also run it as a Mac app (see [Mac](#mac)).
 
 [docs/spec.md](docs/spec.md) covers the design. The research behind it is in [docs/research/](docs/research/).
 
@@ -163,3 +163,55 @@ The Siri Remote has no ☰ button. Hold the clickpad down (or press Play/Pause) 
 | Multi-view | Click | Watch the focused tile full screen, or pick a channel for an empty tile |
 | Multi-view | Hold click, or Play/Pause | Change channel, remove, switch Quad/PiP, or swap (PiP only) |
 | Anywhere | Back | Go back |
+
+## Mac
+
+The Apple TV app also runs on the Mac, for when a laptop is the only screen around. It's the same app in a window: the same guide, player, multi-view, menus and settings, at the same layout, scaled to the window. It's built from the same code in [tvos/](tvos/), so a fix to one is a fix to both.
+
+### Install
+
+Do the Apple TV section's one-time setup first (Xcode and `tvos/Local.xcconfig`), then:
+
+```bash
+tvos/install-mac.sh
+```
+
+It builds the app and puts it in `/Applications`. Unlike the Apple TV install, it doesn't expire, so there's no weekly reinstall. Run it again after an update. The account stays signed in.
+
+### Share with another Mac
+
+```bash
+tvos/install-mac.sh --dmg
+```
+
+It makes `tvos/build-mac/BonairTV-<version>.dmg` (about 2 MB) to send by AirDrop, email or USB stick. Whoever opens it drags BonairTV onto Applications. It runs on Apple silicon and Intel Macs with macOS 15 or later.
+
+It isn't notarized (that needs a paid developer account), so the first time it's opened macOS may say it can't check it for malicious software. The fix, which is also in a note inside the DMG: click **Done**, open **System Settings → Privacy & Security**, click **Open Anyway** next to BonairTV, and enter the Mac's password. After that it opens normally, and it doesn't expire.
+
+Each Mac signs in with its own account. Check your provider's limits before sharing one: many allow only so many connections or IP addresses.
+
+### Keyboard and trackpad
+
+| Key or gesture | Does |
+|---|---|
+| Arrow keys, or two-finger scroll | Move, like the clickpad |
+| Return, or click | Select (a click on a guide row plays it) |
+| Space, or right-click | The ☰ menu |
+| Esc, or **‹ Back** in the title bar | Go back |
+
+In multi-view, a click focuses a tile and a second click opens it. A click outside a menu closes it. In search, type, then press Return to go to the results.
+
+### Differences from the Apple TV
+
+- **One window.** Closing it quits, which stops every stream and frees the provider's connections.
+- **Keeps playing** when minimized, hidden or behind another app. Playback stops when the Mac sleeps, locks or starts the screensaver, and resumes when you're back.
+- **Per Mac.** The Mac signs in on its own, with its own favorites and recents.
+
+### Test
+
+The unit tests run on the Mac too. Mac UI tests need `python3 tools/fake_xtream.py` running, and macOS asks for your password before each run:
+
+```bash
+xcodebuild test -project tvos/BonairTV.xcodeproj -scheme BonairTV -destination 'platform=macOS' -only-testing:BonairTVTests
+xcodebuild test -project tvos/BonairTV.xcodeproj -scheme BonairTV -destination 'platform=macOS' -only-testing:BonairTVUITests
+```
