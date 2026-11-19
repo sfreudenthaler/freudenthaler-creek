@@ -1,0 +1,30 @@
+{
+  "epgIds": [
+    "a.uk"
+  ],
+  "from": 1731002400000,
+  "to": 1731009600000,
+  "programmes": [
+    {
+      "epgId": "a.uk",
+      "start": 1731002400000,
+      "end": 1731006000000,
+      "title": "Café & Crème",
+      "description": "Tom & Jerry's \"Français\" café été – Über, it’s back"
+    },
+    {
+      "epgId": "a.uk",
+      "start": 1731006000000,
+      "end": 1731009600000,
+      "title": "Mystery Show",
+      "description": ""
+    },
+    {
+      "epgId": "a.uk",
+      "start": 1731007800000,
+      "end": 1731009600000,
+      "title": "Every entity BonairTV knows",
+      "description": "[ ¡¢£¤¥¦§¨©ª«¬\u00ad®¯°±²³´µ¶·¸¹º»¼½¾¿ÀÁÂÃÄÅÆÇÈÉÊËÌÍÎÏÐÑÒÓÔÕÖ×ØÙÚÛÜÝÞßàáâãäåæçèéêëìíîïðñòóôõö÷øùúûüýþÿŒœŠšŸƒˆ˜\u2002\u2003\u2009\u200c\u200d\u200e\u200f–—‘’‚“”„†‡•…‰′″‹›‾⁄€™]"
+    }
+  ]
+}
