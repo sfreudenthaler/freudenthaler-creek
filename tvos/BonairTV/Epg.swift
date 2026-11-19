@@ -209,16 +209,49 @@ nonisolated func parseXmltvTime(_ s: String) -> Int64? {
     return Int64(days * 86_400 + h * 3600 + mi * 60 + se - offset) * 1000
 }
 
-/// Makes a feed safe for Apple's XMLParser: "&nbsp;" becomes "&#160;" (same length, rewritten in place), and a feed
-/// with no DOCTYPE gets one, because without it XMLParser fails at the first undeclared entity (like &eacute;).
+/// HTML entities that XML doesn't define: all of Latin-1 (U+00A0 to U+00FF, in order) and HTML 4's punctuation.
+/// &nbsp; reads as a plain space, so search finds what the viewer types. Same table as Android's Epg.kt.
+// ponytail: no HTML 4 Greek, arrows or maths (&alpha;, &rarr;). Add them here and in Epg.kt when a feed uses them.
+nonisolated let htmlEntities: [String: Int] = {
+    let latin1 = "nbsp iexcl cent pound curren yen brvbar sect uml copy ordf laquo not shy reg macr deg plusmn sup2 sup3 acute "
+        + "micro para middot cedil sup1 ordm raquo frac14 frac12 frac34 iquest Agrave Aacute Acirc Atilde Auml Aring AElig "
+        + "Ccedil Egrave Eacute Ecirc Euml Igrave Iacute Icirc Iuml ETH Ntilde Ograve Oacute Ocirc Otilde Ouml times Oslash "
+        + "Ugrave Uacute Ucirc Uuml Yacute THORN szlig agrave aacute acirc atilde auml aring aelig ccedil egrave eacute ecirc "
+        + "euml igrave iacute icirc iuml eth ntilde ograve oacute ocirc otilde ouml divide oslash ugrave uacute ucirc uuml "
+        + "yacute thorn yuml"
+    var m = Dictionary(uniqueKeysWithValues: latin1.split(separator: " ").enumerated().map { (String($1), 0xA0 + $0) })
+    m.merge([
+        "nbsp": 0x20, "OElig": 0x152, "oelig": 0x153, "Scaron": 0x160, "scaron": 0x161, "Yuml": 0x178,
+        "fnof": 0x192, "circ": 0x2C6, "tilde": 0x2DC, "ensp": 0x2002, "emsp": 0x2003, "thinsp": 0x2009,
+        "zwnj": 0x200C, "zwj": 0x200D, "lrm": 0x200E, "rlm": 0x200F, "ndash": 0x2013, "mdash": 0x2014,
+        "lsquo": 0x2018, "rsquo": 0x2019, "sbquo": 0x201A, "ldquo": 0x201C, "rdquo": 0x201D, "bdquo": 0x201E,
+        "dagger": 0x2020, "Dagger": 0x2021, "bull": 0x2022, "hellip": 0x2026, "permil": 0x2030,
+        "prime": 0x2032, "Prime": 0x2033, "lsaquo": 0x2039, "rsaquo": 0x203A, "oline": 0x203E,
+        "frasl": 0x2044, "euro": 0x20AC, "trade": 0x2122,
+    ]) { $1 }
+    return m
+}()
+
+/// Makes a feed safe for Apple's XMLParser: the HTML entities above become numeric references ("&eacute;" to
+/// "&#233;"), and a feed with no DOCTYPE gets one, because without it XMLParser fails at the first undeclared entity
+/// instead of dropping it.
 nonisolated func prepareXmltv(_ data: Data) -> Data {
-    var d = data
-    let nbsp = Data("&nbsp;".utf8)
-    let num = Data("&#160;".utf8)
-    var from = d.startIndex
-    while let r = d.range(of: nbsp, in: from..<d.endIndex) {
-        d.replaceSubrange(r, with: num)
-        from = r.upperBound
+    var d = Data(capacity: data.count)
+    data.withUnsafeBytes { (b: UnsafeRawBufferPointer) in
+        func isName(_ c: UInt8) -> Bool { (0x61...0x7A).contains(c | 0x20) || (0x30...0x39).contains(c) } // [A-Za-z0-9]
+        var copied = 0 // bytes before this are already in d
+        var i = 0
+        while let amp = b[i...].firstIndex(of: 0x26) { // '&'
+            var end = amp + 1
+            while end < b.count, end - amp <= 8, isName(b[end]) { end += 1 }
+            if end < b.count, b[end] == 0x3B, let c = htmlEntities[String(decoding: b[(amp + 1)..<end], as: UTF8.self)] {
+                d.append(contentsOf: UnsafeRawBufferPointer(rebasing: b[copied..<amp]))
+                d.append(contentsOf: Array("&#\(c);".utf8))
+                copied = end + 1
+            }
+            i = amp + 1
+        }
+        d.append(contentsOf: UnsafeRawBufferPointer(rebasing: b[copied...]))
     }
     let head = d.prefix(1024)
     if head.range(of: Data("<!DOCTYPE".utf8)) == nil {

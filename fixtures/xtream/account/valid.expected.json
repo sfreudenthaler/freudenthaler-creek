@@ -1,0 +1,10 @@
+{
+  "status": "Active",
+  "expiresAt": 1767225600000,
+  "maxConnections": 4,
+  "activeConnections": 1,
+  "formats": [
+    "m3u8",
+    "ts"
+  ]
+}

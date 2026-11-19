@@ -1,0 +1,26 @@
+[
+  {
+    "id": 12345,
+    "name": "BBC One",
+    "num": 1,
+    "icon": "http://x/a.png",
+    "epgId": "bbc1.uk",
+    "categoryId": "12"
+  },
+  {
+    "id": 67,
+    "name": "Two",
+    "num": 2,
+    "icon": null,
+    "epgId": null,
+    "categoryId": "7"
+  },
+  {
+    "id": 8,
+    "name": "Null cat",
+    "num": 0,
+    "icon": null,
+    "epgId": null,
+    "categoryId": null
+  }
+]

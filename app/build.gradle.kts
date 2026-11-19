@@ -30,6 +30,9 @@ android {
     }
 
     buildFeatures { compose = true }
+
+    // The shared fixtures both apps must parse alike (see fixtures/README.md). Unit tests only, never the APK.
+    sourceSets.getByName("test").resources.directories.add(rootProject.file("fixtures").path)
 }
 
 dependencies {

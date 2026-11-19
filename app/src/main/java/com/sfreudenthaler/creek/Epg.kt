@@ -55,11 +55,7 @@ class Epg(context: Context) {
         val slow = http.newBuilder().readTimeout(120, TimeUnit.SECONDS).build()
         try {
             fetch(slow, httpUrl) { body ->
-                val parser = Xml.newPullParser().apply {
-                    // Real feeds contain HTML entities like &nbsp;; relaxed mode keeps one bad entity from failing the whole guide.
-                    runCatching { setFeature("http://xmlpull.org/v1/doc/features.html#relaxed", true) }
-                    setInput(gunzipIfNeeded(body.byteStream()), null)
-                }
+                val parser = Xml.newPullParser().apply { setXmltvInput(body.byteStream()) }
                 val db = helper.writableDatabase
                 db.beginTransaction()
                 try {
@@ -146,6 +142,41 @@ class Epg(context: Context) {
 }
 
 /** Some panels serve raw .gz without Content-Encoding (OkHttp only unzips when the header is set). */
+/**
+ * Feeds a guide to the parser the way the app reads one, so the shared fixtures' tests read it the same way:
+ * gunzipped if it starts like gzip (panels don't always say), with the HTML entities real feeds use (&eacute;, &nbsp;)
+ * declared, and relaxed, so one unknown entity is dropped instead of failing the whole guide.
+ */
+internal fun XmlPullParser.setXmltvInput(raw: InputStream) {
+    runCatching { setFeature("http://xmlpull.org/v1/doc/features.html#relaxed", true) }
+    // Xml.newPullParser() turns DOCTYPE processing on, and then Android's kxml refuses defineEntityReplacementText.
+    // The JVM tests' kxml2 doesn't have the feature (it throws, hence runCatching) or the check.
+    runCatching { setFeature(XmlPullParser.FEATURE_PROCESS_DOCDECL, false) }
+    setInput(gunzipIfNeeded(raw), null)
+    for ((name, c) in htmlEntities) defineEntityReplacementText(name, c.toChar().toString())
+}
+
+/**
+ * HTML entities that XML doesn't define: all of Latin-1 (U+00A0 to U+00FF, in order) and HTML 4's punctuation.
+ * &nbsp; reads as a plain space, so search finds what the viewer types. Same table as Apple's Epg.swift.
+ */
+// ponytail: no HTML 4 Greek, arrows or maths (&alpha;, &rarr;). Add them here and in Epg.swift when a feed uses them.
+internal val htmlEntities: Map<String, Int> =
+    ("nbsp iexcl cent pound curren yen brvbar sect uml copy ordf laquo not shy reg macr deg plusmn sup2 sup3 acute " +
+        "micro para middot cedil sup1 ordm raquo frac14 frac12 frac34 iquest Agrave Aacute Acirc Atilde Auml Aring AElig " +
+        "Ccedil Egrave Eacute Ecirc Euml Igrave Iacute Icirc Iuml ETH Ntilde Ograve Oacute Ocirc Otilde Ouml times Oslash " +
+        "Ugrave Uacute Ucirc Uuml Yacute THORN szlig agrave aacute acirc atilde auml aring aelig ccedil egrave eacute ecirc " +
+        "euml igrave iacute icirc iuml eth ntilde ograve oacute ocirc otilde ouml divide oslash ugrave uacute ucirc uuml " +
+        "yacute thorn yuml").split(' ').withIndex().associate { (i, n) -> n to 0xA0 + i } + mapOf(
+        "nbsp" to 0x20, "OElig" to 0x152, "oelig" to 0x153, "Scaron" to 0x160, "scaron" to 0x161, "Yuml" to 0x178,
+        "fnof" to 0x192, "circ" to 0x2C6, "tilde" to 0x2DC, "ensp" to 0x2002, "emsp" to 0x2003, "thinsp" to 0x2009,
+        "zwnj" to 0x200C, "zwj" to 0x200D, "lrm" to 0x200E, "rlm" to 0x200F, "ndash" to 0x2013, "mdash" to 0x2014,
+        "lsquo" to 0x2018, "rsquo" to 0x2019, "sbquo" to 0x201A, "ldquo" to 0x201C, "rdquo" to 0x201D, "bdquo" to 0x201E,
+        "dagger" to 0x2020, "Dagger" to 0x2021, "bull" to 0x2022, "hellip" to 0x2026, "permil" to 0x2030,
+        "prime" to 0x2032, "Prime" to 0x2033, "lsaquo" to 0x2039, "rsaquo" to 0x203A, "oline" to 0x203E,
+        "frasl" to 0x2044, "euro" to 0x20AC, "trade" to 0x2122,
+    )
+
 private fun gunzipIfNeeded(raw: InputStream): InputStream {
     val s = BufferedInputStream(raw, 64 * 1024)
     s.mark(2)

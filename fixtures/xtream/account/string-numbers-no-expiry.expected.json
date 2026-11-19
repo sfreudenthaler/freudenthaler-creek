@@ -1,0 +1,7 @@
+{
+  "status": "active",
+  "expiresAt": null,
+  "maxConnections": 2,
+  "activeConnections": 0,
+  "formats": []
+}
