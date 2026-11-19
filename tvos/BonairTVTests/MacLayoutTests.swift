@@ -87,6 +87,30 @@ private func keyDown(_ code: UInt16) -> NSEvent {
     #expect(moved == [])
 }
 
+/// #21: clicking the guide grid gives the keyboard to its RemoteInputView, but SwiftUI may leave the rail's focus set.
+/// The rail must not take the arrows (switching categories) while the grid or a text field has the keyboard.
+@MainActor @Test func keyListLeavesKeysToTheGridAndTextFields() {
+    let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 200, height: 100), styleMask: [.borderless], backing: .buffered, defer: false)
+    window.isReleasedWhenClosed = false // made in code: otherwise freed on close, then again by ARC
+    var moved: [Int] = []
+    let m = KeyListMonitor<Int>()
+    m.keys = [0, 1, 2]
+    m.getFocus = { 0 } // stale: SwiftUI never cleared it
+    m.setFocus = { moved.append($0) }
+    let down = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: window.windowNumber,
+                                context: nil, characters: "", charactersIgnoringModifiers: "", isARepeat: false, keyCode: 125)!
+    for view in [RemoteInputView(), NSTextField()] {
+        window.contentView = view
+        window.makeFirstResponder(view)
+        #expect(window.firstResponder !== window)
+        #expect(m.handle(down) != nil)
+    }
+    #expect(moved == [])
+    window.makeFirstResponder(nil) // nothing else has the keyboard: the list does
+    #expect(m.handle(down) == nil)
+    #expect(moved == [1])
+}
+
 /// #10: Keep on Top floats the window above other apps' windows (while BonairTV plays in a corner), and turning it
 /// off puts the window back with the others.
 @MainActor @Test func keepOnTopFloatsTheWindow() {
