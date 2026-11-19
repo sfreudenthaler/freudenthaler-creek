@@ -176,7 +176,7 @@ Do the Apple TV section's one-time setup first (Xcode and `tvos/Local.xcconfig`)
 tvos/install-mac.sh
 ```
 
-It builds the app and puts it in `/Applications`. Unlike the Apple TV install, it doesn't expire, so there's no weekly reinstall. Run it again after an update. The account stays signed in.
+It builds the app and puts it in `/Applications`. Unlike the Apple TV install, it doesn't expire, so there's no weekly reinstall. Run it again after an update. The account stays signed in. If BonairTV is open it's asked to quit; if it's still open after 20 seconds, the script stops and leaves the installed app as it was.
 
 ### Share with another Mac
 

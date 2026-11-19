@@ -21,9 +21,14 @@ if ! $dmg && [ -e "$dest" ] && [ "$(defaults read "$dest/Contents/Info" CFBundle
     exit 1
 fi
 
+# The new build is copied next to the installed one first (same folder, so moving it in is a rename) and the old one
+# is removed only once the new one is in place.
+new="${dest%/*}/.BonairTV-new.app"
+old="${dest%/*}/.BonairTV-old.app"
+
 log=$(mktemp)
 stage=$(mktemp -d)
-trap 'rm -rf "$log" "$stage"' EXIT
+trap 'rm -rf "$log" "$stage" "$new"' EXIT
 if ! xcodebuild -project BonairTV.xcodeproj -scheme BonairTV -configuration Release -destination 'platform=macOS' \
     -derivedDataPath build-mac clean build < /dev/null > "$log" 2>&1; then
     grep -m5 "error:" "$log" >&2 || tail -20 "$log" >&2
@@ -59,11 +64,23 @@ TXT
     exit 0
 fi
 
-# Quit the installed copy first (asking, so it stops its streams), and wait for it to go.
+rm -rf "$new" "$old" # (left by an interrupted run)
+ditto "$app" "$new"
+
+# Quit the installed copy (asking, so it stops its streams) and wait up to 20 s. Never force it: it may be mid-game.
 if pgrep -qf "$dest/Contents/MacOS/BonairTV"; then
     osascript -e "quit app id \"$id\"" > /dev/null 2>&1 || true
-    for _ in 1 2 3 4 5 6 7 8 9 10; do pgrep -qf "$dest/Contents/MacOS/BonairTV" || break; sleep 0.5; done
+    for _ in $(seq 40); do pgrep -qf "$dest/Contents/MacOS/BonairTV" || break; sleep 0.5; done
+    if pgrep -qf "$dest/Contents/MacOS/BonairTV"; then
+        echo "BonairTV is still open. Quit it and run this again; the installed app wasn't changed." >&2
+        exit 1
+    fi
 fi
-rm -rf "$dest"
-ditto "$app" "$dest"
+
+if [ -e "$dest" ]; then mv "$dest" "$old"; fi
+if ! mv "$new" "$dest"; then
+    if [ -e "$old" ]; then mv "$old" "$dest"; fi
+    exit 1
+fi
+rm -rf "$old"
 echo "BonairTV $(defaults read "$dest/Contents/Info" CFBundleShortVersionString) installed in /Applications"
