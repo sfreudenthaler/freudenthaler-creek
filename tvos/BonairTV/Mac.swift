@@ -118,6 +118,9 @@ final class KeyListMonitor<K: Hashable> {
 
     /// nil when the key was used; the event, to pass it on, otherwise.
     func handle(_ e: NSEvent) -> NSEvent? {
+        // The guide grid or a text field (its field editor) has the keyboard, say after a click, even if SwiftUI
+        // hasn't cleared this list's focus (#21): the keys are theirs.
+        if let r = e.window?.firstResponder, r is RemoteInputView || r is NSText { return e }
         // A focus that isn't one of today's keys is stale (the list just changed): leave it alone.
         guard let current = getFocus(), keys.contains(current), e.modifierFlags.isDisjoint(with: [.command, .option, .control]) else {
             return e

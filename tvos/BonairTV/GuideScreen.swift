@@ -437,7 +437,12 @@ struct GuideScreen: View {
                     },
                     onFocus: { focused in
                         gridFocused = focused
-                        if focused { railEnabled = true }
+                        if focused {
+                            railEnabled = true
+                            #if os(macOS)
+                            railFocus = nil // a click moved the keyboard here; SwiftUI may not clear the rail's focus (#21)
+                            #endif
+                        }
                     },
                     onLeave: { _ in railFocus = state.catKey },
                     onClick: { p, right in
