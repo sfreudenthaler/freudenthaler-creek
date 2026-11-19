@@ -7,6 +7,7 @@ struct BonairTVApp: App {
     @State private var app: AppModel
     #if os(macOS)
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
+    @AppStorage("keepOnTop") private var keepOnTop = false // #10, shared with RootView's title-bar pin
     #endif
 
     init() {
@@ -24,11 +25,16 @@ struct BonairTVApp: App {
         Window("BonairTV", id: "main") {
             TVCanvas { RootView(app: app) }
                 .frame(minWidth: 960, minHeight: 540)
-                .background(MacWindow())
+                .background(MacWindow(keepOnTop: keepOnTop))
                 .preferredColorScheme(.dark)
         }
         .defaultSize(width: 1280, height: 720)
         .windowResizability(.contentMinSize)
+        .commands {
+            CommandGroup(after: .toolbar) {
+                Toggle("Keep on Top", isOn: $keepOnTop).keyboardShortcut("t", modifiers: [.command, .shift])
+            }
+        }
         #else
         WindowGroup {
             RootView(app: app).preferredColorScheme(.dark)
@@ -64,6 +70,9 @@ struct RootView: View {
     @State private var guide = GuideState()
     @State private var pick = GuideState()
     @Environment(\.scenePhase) private var phase
+    #if os(macOS)
+    @AppStorage("keepOnTop") private var keepOnTop = false
+    #endif
 
     init(app: AppModel) {
         self.app = app
@@ -91,6 +100,16 @@ struct RootView: View {
                 .font(.body)
                 .opacity(stack.count > 1 ? 1 : 0)
                 .disabled(stack.count <= 1)
+            }
+            // Keep on Top (#10), also in the View menu as ⇧⌘T: a pin for the trackpad.
+            ToolbarItem(placement: .primaryAction) {
+                Toggle(isOn: $keepOnTop) {
+                    Label("Keep on Top", systemImage: keepOnTop ? "pin.fill" : "pin")
+                }
+                .toggleStyle(.button)
+                .buttonStyle(.automatic)
+                .font(.body)
+                .help("Keep on Top (⇧⌘T)")
             }
         }
         #endif

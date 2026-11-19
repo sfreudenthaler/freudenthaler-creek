@@ -198,6 +198,7 @@ Each Mac signs in with its own account. Check your provider's limits before shar
 | Return, or click | Select (a click on a guide row plays it) |
 | Space, or right-click | The ☰ menu |
 | Esc, or **‹ Back** in the title bar | Go back |
+| ⇧⌘T, or the pin in the title bar | Keep on Top: the window stays above other apps' windows (View menu too; remembered) |
 
 In multi-view, a click focuses a tile and a second click opens it. A click outside a menu closes it. In search, type, then press Return to go to the results.
 

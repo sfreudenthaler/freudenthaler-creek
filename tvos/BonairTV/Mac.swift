@@ -45,16 +45,27 @@ struct TVButtonStyle: ButtonStyle {
     }
 }
 
-/// Keeps the window 16:9, the shape of the TV layout, so it never letterboxes outside full screen.
+/// The window's shape and level: 16:9, the shape of the TV layout, so it never letterboxes outside full screen; and
+/// floating above other apps' windows while Keep on Top is on (#10), for a game in a corner while you work.
 struct MacWindow: NSViewRepresentable {
-    func makeNSView(context: Context) -> NSView { WindowHook() }
-    func updateNSView(_ v: NSView, context: Context) {}
+    var keepOnTop = false
 
-    private final class WindowHook: NSView {
-        override func viewDidMoveToWindow() {
-            window?.contentAspectRatio = NSSize(width: 16, height: 9)
-        }
+    func makeNSView(context: Context) -> MacWindowHook { MacWindowHook() }
+    func updateNSView(_ v: MacWindowHook, context: Context) { v.keepOnTop = keepOnTop }
+}
+
+final class MacWindowHook: NSView {
+    var keepOnTop = false {
+        didSet { applyLevel() }
     }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        window?.contentAspectRatio = NSSize(width: 16, height: 9)
+        applyLevel()
+    }
+
+    private func applyLevel() { window?.level = keepOnTop ? .floating : .normal }
 }
 
 /// keyList on the Mac. It reads key events itself: SwiftUI's onKeyPress never sees the arrows or Return while a
