@@ -61,6 +61,12 @@ final class MacWindowHook: NSView {
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
+        if let window, window.styleMask.contains(.fullSizeContentView) {
+            // SwiftUI puts the content under the title bar, which hid the top of the picture and made 16:9 hold for
+            // the window instead of the picture. Below the bar, the picture fills the window exactly.
+            window.styleMask.remove(.fullSizeContentView)
+            window.setContentSize(NSSize(width: window.frame.width, height: window.frame.width * 9 / 16))
+        }
         window?.contentAspectRatio = NSSize(width: 16, height: 9)
         applyLevel()
     }
