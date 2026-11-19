@@ -147,7 +147,9 @@ All requests go to `{server}/player_api.php?username=&password=[&action=]`.
 - **Never log URLs.** The credentials are in the path.
 
 ### EPG
-- `xmltv.php` is streamed through `XmlPullParser` on Android. On Apple it goes through Foundation's `XMLParser`, after declaring the HTML entities it doesn't know.
+- `xmltv.php` is streamed through `XmlPullParser` on Android. On Apple it goes through Foundation's `XMLParser`.
+- **HTML entities** in guide text are decoded the same way on both, from one table (`htmlEntities` in each `Epg`): all of Latin-1 plus HTML 4's punctuation. `&nbsp;` becomes a plain space, so search finds it. The `xmltv/html-entities` fixture lists every entity in the table.
+  - An unknown entity is dropped when the feed has a DOCTYPE, as XMLTV feeds do. Without one, Android shows it as written.
 - Keep only `<programme>` elements whose `channel` is a known `epg_channel_id` and that overlap `[now-2h, now+36h]`.
 - On each refresh, replace the table in one transaction.
 - **Time format:** `yyyyMMddHHmmss ±HHMM`. A missing offset means UTC.

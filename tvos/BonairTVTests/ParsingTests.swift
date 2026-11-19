@@ -19,7 +19,7 @@ private func t(_ iso: String) -> Int64 {
     let xml = #"<?xml version="1.0"?><tv><programme start="20241107183000 +0000" stop="20241107190000 +0000" channel="a"><title>A&nbsp;B&eacute;</title></programme></tv>"#
     var out: [Programme] = []
     try parseXmltv(prepareXmltv(d(xml)), epgIds: ["a"], from: t("2024-11-07T18:00:00Z"), to: t("2024-11-07T20:00:00Z")) { out.append($0) }
-    #expect(out.map(\.title) == ["A\u{a0}B"])
+    #expect(out.map(\.title) == ["A Bé"])
 }
 
 @Test func gunzip() throws {
