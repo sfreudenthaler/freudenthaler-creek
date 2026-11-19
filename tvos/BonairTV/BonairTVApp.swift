@@ -8,6 +8,7 @@ struct BonairTVApp: App {
     #if os(macOS)
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
     @AppStorage("keepOnTop") private var keepOnTop = false // #10, shared with RootView's title-bar pin
+    @AppStorage("hideTitleBar") private var hideTitleBar = true // on until the user turns it off: it looks better
     #endif
 
     init() {
@@ -24,15 +25,19 @@ struct BonairTVApp: App {
         // One window: a second would play its own streams against the account's limit.
         Window("BonairTV", id: "main") {
             TVCanvas { RootView(app: app) }
-                .frame(minWidth: 960, minHeight: 540)
-                .background(MacWindow(keepOnTop: keepOnTop))
+                .background(MacWindow(keepOnTop: keepOnTop, hideTitleBar: hideTitleBar))
+                .ignoresSafeArea() // under a hidden title bar, the picture fills the window
+                .frame(minWidth: 480, minHeight: 270) // a quarter of 1080p: small enough for a corner of a 14" MacBook
+                .windowToolbarFullScreenVisibility(.onHover)
                 .preferredColorScheme(.dark)
         }
         .defaultSize(width: 1280, height: 720)
         .windowResizability(.contentMinSize)
         .commands {
-            CommandGroup(after: .toolbar) {
+            // In place of Hide Toolbar and Customize Toolbar: hiding the toolbar alone leaves the title bar.
+            CommandGroup(replacing: .toolbar) {
                 Toggle("Keep on Top", isOn: $keepOnTop).keyboardShortcut("t", modifiers: [.command, .shift])
+                Toggle("Hide Title Bar", isOn: $hideTitleBar).keyboardShortcut("t", modifiers: [.command, .option])
             }
         }
         #else
