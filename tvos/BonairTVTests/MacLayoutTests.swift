@@ -125,12 +125,81 @@ private func keyDown(_ code: UInt16) -> NSEvent {
     #expect(window.level == .normal)
 }
 
-/// The title bar hid the top of the picture, more so in a small window: SwiftUI's window puts its content under the
-/// title bar, so the 16:9 lock held for the whole window and the TV layout was squeezed under the bar. The app's own
-/// window: the picture's area must start below the title bar.
-@MainActor @Test func titleBarSitsAboveThePicture() throws {
+/// The app's own window. Hide Title Bar is on until the user turns it off, so the picture fills the window. Turned
+/// off, the bar sits above the picture, never over it (#20): SwiftUI's window puts its content under the title bar.
+/// Checks the window's layout, not the bar's visibility, which also depends on where the pointer is.
+@MainActor @Test func appWindowHidesTheTitleBarUntilTurnedOff() async throws {
     let window = try #require(NSApp.windows.first { $0.title == "BonairTV" })
+    let defaults = UserDefaults.standard
+    let saved = defaults.object(forKey: "hideTitleBar")
+    defer { defaults.set(saved, forKey: "hideTitleBar") }
+
+    defaults.removeObject(forKey: "hideTitleBar")
+    try await Task.sleep(for: .milliseconds(200)) // SwiftUI applies it on its next update
+    #expect(window.styleMask.contains(.fullSizeContentView))
+
+    defaults.set(false, forKey: "hideTitleBar")
+    try await Task.sleep(for: .milliseconds(200))
     #expect(window.contentLayoutRect == window.contentView?.bounds)
     #expect(window.contentAspectRatio == NSSize(width: 16, height: 9))
+}
+/// A window like SwiftUI's: titled, with traffic lights and a toolbar. Made in code, so it mustn't be freed on close.
+@MainActor private func titledWindow(width: CGFloat) -> NSWindow {
+    let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: width, height: width * 9 / 16),
+                          styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
+    window.isReleasedWhenClosed = false
+    window.toolbar = NSToolbar(identifier: "test")
+    return window
+}
+
+@MainActor private func barShows(_ window: NSWindow) -> Bool {
+    window.toolbar?.isVisible == true && window.titleVisibility == .visible && !window.titlebarAppearsTransparent
+        && window.standardWindowButton(.closeButton)?.isHidden == false
+}
+
+/// Hide Title Bar: the picture fills the whole 16:9 window and the bar is gone, until the pointer comes near the top.
+/// Turning it off puts the bar back above the picture, the same width, still 16:9.
+@MainActor @Test func hiddenTitleBarLeavesTheWholeWindowToThePicture() throws {
+    let window = titledWindow(width: 640)
+    let hook = MacWindowHook()
+    hook.hideTitleBar = true
+    window.contentView?.addSubview(hook)
+    let content = try #require(window.contentView)
+
+    #expect(window.styleMask.contains(.fullSizeContentView))
+    #expect(content.bounds.size == NSSize(width: 640, height: 360))
+    #expect(!barShows(window))
+
+    hook.revealed = true
+    #expect(barShows(window))
+    hook.revealed = false
+    #expect(!barShows(window))
+
+    hook.hideTitleBar = false
+    #expect(!window.styleMask.contains(.fullSizeContentView))
+    #expect(window.contentLayoutRect.size == NSSize(width: 640, height: 360))
+    #expect(barShows(window))
+}
+
+/// The pointer reveals the hidden bar in a band along the top of the window, as tall as the bar with its toolbar.
+@MainActor @Test func pointerNearTheTopRevealsTheBar() throws {
+    let hook = MacWindowHook(frame: NSRect(x: 0, y: 0, width: 640, height: 360))
+    hook.updateTrackingAreas()
+    let area = try #require(hook.trackingAreas.first)
+    #expect(area.rect == NSRect(x: 0, y: 300, width: 640, height: 60))
+}
+
+/// Full screen hides the bar by itself (it slides in on hover), so a hidden bar comes back for it; the window hides it
+/// again on the way out.
+@MainActor @Test func fullScreenGetsTheBarBack() {
+    let window = titledWindow(width: 640)
+    let hook = MacWindowHook()
+    hook.hideTitleBar = true
+    window.contentView?.addSubview(hook)
+
+    NotificationCenter.default.post(name: NSWindow.willEnterFullScreenNotification, object: window)
+    #expect(barShows(window))
+    NotificationCenter.default.post(name: NSWindow.didExitFullScreenNotification, object: window)
+    #expect(!barShows(window))
 }
 #endif

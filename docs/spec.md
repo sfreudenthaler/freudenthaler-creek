@@ -21,7 +21,7 @@ Both talk to the same panel and are tested against the same fake panel (`tools/f
 | ☰ menu | The ☰ button; on remotes without one (Bell), hold OK | Siri Remote: hold the clickpad, or press Play/Pause. Mac: Space or right-click |
 | Moving and selecting | D-pad and OK. CH+ / CH− zap in the player | Siri Remote clickpad or swipes. Mac: arrow keys, two-finger scroll, Return or a click |
 | Back | Back | Back. Mac: Esc, or ‹ Back in the title bar |
-| Window | Full screen | Apple TV: full screen. Mac: a window whose picture, below the title bar, stays 16:9 at any size. Keep on Top (View menu, ⇧⌘T, or the pin in the title bar) floats it above other apps |
+| Window | Full screen | Apple TV: full screen. Mac: a window whose picture, below the title bar, stays 16:9 at any size, down to 480×270. Keep on Top (View menu, ⇧⌘T, or the pin in the title bar) floats it above other apps. Hide Title Bar (View menu, ⌥⌘T; on until turned off) gives the whole window to the picture; the bar comes back over it while the pointer is near the top. Full screen hides the bar the same way |
 | Settings and password | `SharedPreferences`; the password is AES-GCM with an Android Keystore key | `UserDefaults`; the password is in the Keychain |
 | "Allow invalid certificates" | API, streams and logos | Sign-in, guide and logos. Video always checks certificates |
 | Install | Sideloaded APK from the GitHub release | Apple TV: `tvos/install.sh` from a Mac, weekly (a free team's signature lasts 7 days). Mac: `tvos/install-mac.sh`, which doesn't expire |

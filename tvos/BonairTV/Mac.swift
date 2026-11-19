@@ -45,30 +45,88 @@ struct TVButtonStyle: ButtonStyle {
     }
 }
 
-/// The window's shape and level: 16:9, the shape of the TV layout, so it never letterboxes outside full screen; and
-/// floating above other apps' windows while Keep on Top is on (#10), for a game in a corner while you work.
+/// The window's shape, title bar and level. The picture is 16:9, the shape of the TV layout, so it never letterboxes
+/// outside full screen, and the title bar sits above it, never over it. Keep on Top (#10) floats the window above other
+/// apps' windows, for a game in a corner while you work. Hide Title Bar gives the whole window to the picture, and the
+/// bar comes back over it while the pointer is near the top. Full screen hides the bar on its own (it slides in on hover).
 struct MacWindow: NSViewRepresentable {
     var keepOnTop = false
+    var hideTitleBar = false
 
     func makeNSView(context: Context) -> MacWindowHook { MacWindowHook() }
-    func updateNSView(_ v: MacWindowHook, context: Context) { v.keepOnTop = keepOnTop }
+    func updateNSView(_ v: MacWindowHook, context: Context) {
+        v.keepOnTop = keepOnTop
+        v.hideTitleBar = hideTitleBar
+    }
 }
 
 final class MacWindowHook: NSView {
     var keepOnTop = false {
         didSet { applyLevel() }
     }
+    var hideTitleBar = false {
+        didSet { if hideTitleBar != oldValue { applyChrome() } }
+    }
+    /// The pointer is in the band along the top where a hidden bar comes back.
+    var revealed = false {
+        didSet { if revealed != oldValue { applyChrome() } }
+    }
+    private var fullScreen = false
+
+    override func viewWillMove(toWindow newWindow: NSWindow?) {
+        super.viewWillMove(toWindow: newWindow)
+        NotificationCenter.default.removeObserver(self)
+        guard let newWindow else { return }
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(enterFullScreen), name: NSWindow.willEnterFullScreenNotification, object: newWindow)
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(exitFullScreen), name: NSWindow.didExitFullScreenNotification, object: newWindow)
+    }
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
-        if let window, window.styleMask.contains(.fullSizeContentView) {
-            // SwiftUI puts the content under the title bar, which hid the top of the picture and made 16:9 hold for
-            // the window instead of the picture. Below the bar, the picture fills the window exactly.
-            window.styleMask.remove(.fullSizeContentView)
+        window?.contentAspectRatio = NSSize(width: 16, height: 9)
+        applyChrome()
+        applyLevel()
+    }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        trackingAreas.forEach(removeTrackingArea)
+        let band: CGFloat = 60 // the title bar with its toolbar, and a little more
+        addTrackingArea(NSTrackingArea(rect: NSRect(x: 0, y: bounds.height - band, width: bounds.width, height: band),
+                                       options: [.mouseEnteredAndExited, .activeAlways], owner: self))
+    }
+
+    override func mouseEntered(with event: NSEvent) { revealed = true }
+    override func mouseExited(with event: NSEvent) { revealed = false }
+
+    @objc private func enterFullScreen() {
+        fullScreen = true
+        applyChrome()
+    }
+
+    @objc private func exitFullScreen() {
+        fullScreen = false
+        applyChrome()
+    }
+
+    private func applyChrome() {
+        guard let window else { return }
+        let show = fullScreen || !hideTitleBar || revealed
+        window.titlebarAppearsTransparent = !show
+        window.titleVisibility = show ? .visible : .hidden
+        window.toolbar?.isVisible = show
+        for button in [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton] {
+            window.standardWindowButton(button)?.isHidden = !show
+        }
+        if !fullScreen, window.styleMask.contains(.fullSizeContentView) != hideTitleBar {
+            // SwiftUI puts the content under the title bar. While the bar shows, the picture goes below it instead, so
+            // the bar never hides the top of it. Either way the picture keeps its width and stays 16:9. After the bar's
+            // parts above: showing the toolbar changes the window's size.
+            window.styleMask.formSymmetricDifference(.fullSizeContentView)
             window.setContentSize(NSSize(width: window.frame.width, height: window.frame.width * 9 / 16))
         }
-        window?.contentAspectRatio = NSSize(width: 16, height: 9)
-        applyLevel()
     }
 
     private func applyLevel() { window?.level = keepOnTop ? .floating : .normal }
