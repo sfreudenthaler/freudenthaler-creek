@@ -9,7 +9,7 @@ This spec defines behaviour for **both codebases**. A feature PR updates it, alo
 | Codebase | Language | Devices |
 |---|---|---|
 | Android, in `app/` | Kotlin, Jetpack Compose | Fire TV Stick 4K Max 2nd gen (primary), Fire TV Stick 4K 1st gen, Bell Fibe TV box (Android TV 14) |
-| Apple, in `tvos/` | Swift, SwiftUI | Apple TV 4K (tvOS 18+); Mac (macOS 15+) once PR #8 merges |
+| Apple, in `tvos/` | Swift, SwiftUI | Apple TV 4K (tvOS 18+), Mac (macOS 15+) |
 
 Both talk to the same panel and are tested against the same fake panel (`tools/fake_xtream.py`) and the same parsing fixtures (`fixtures/`).
 
@@ -34,7 +34,7 @@ Both talk to the same panel and are tested against the same fake panel (`tools/f
 
 ## Stack
 
-**Apple:** Swift 5 mode with main-actor default isolation, SwiftUI, AVFoundation (`AVPlayer`), `URLSession`, Foundation `XMLParser`, SQLite through `libsqlite3`, `UserDefaults` + Keychain, and Swift Testing / XCTest. No third-party packages. The Mac app (PR #8) is the same target built for macOS.
+**Apple:** Swift 5 mode with main-actor default isolation, SwiftUI, AVFoundation (`AVPlayer`), `URLSession`, Foundation `XMLParser`, SQLite through `libsqlite3`, `UserDefaults` + Keychain, and Swift Testing / XCTest. No third-party packages. The Mac app is the same target built for macOS (Mac-only code in `tvos/BonairTV/Mac.swift`).
 
 **Android:**
 
@@ -200,4 +200,4 @@ The two apps have the same files, by role.
 - How the panel reports going over the connection limit.
 
 ## Build and install
-See the README: the Android build and sideload, the Apple TV section, and the Mac section once PR #8 merges.
+See the README: the Android build and sideload, the Apple TV section, and the Mac section.
