@@ -86,4 +86,18 @@ private func keyDown(_ code: UInt16) -> NSEvent {
     #expect(activated == [])
     #expect(moved == [])
 }
+
+/// #10: Keep on Top floats the window above other apps' windows (while BonairTV plays in a corner), and turning it
+/// off puts the window back with the others.
+@MainActor @Test func keepOnTopFloatsTheWindow() {
+    let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 320, height: 180), styleMask: [.titled], backing: .buffered, defer: false)
+    window.isReleasedWhenClosed = false // made in code: otherwise freed on close, then again by ARC
+    let hook = MacWindowHook()
+    hook.keepOnTop = true
+    window.contentView?.addSubview(hook) // moving into the window applies it
+    #expect(window.level == .floating)
+    #expect(window.contentAspectRatio == NSSize(width: 16, height: 9))
+    hook.keepOnTop = false
+    #expect(window.level == .normal)
+}
 #endif
