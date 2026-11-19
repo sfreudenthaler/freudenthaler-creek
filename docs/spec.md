@@ -140,9 +140,9 @@ All requests go to `{server}/player_api.php?username=&password=[&action=]`.
 - **Categories:** `get_live_categories` returns `category_id` and `category_name`.
 - **Channels:** `get_live_streams`, all of them in one call, grouped locally. Fields: `stream_id`, `name`, `stream_icon`, `epg_channel_id`, `category_id` and `num`.
   - Numbers and IDs may arrive as strings, ints or null. Blank strings become null.
-- **Stream URL:** `{server}/live/{user}/{pass}/{stream_id}.{m3u8|ts}`, with the user and password URL-encoded.
-  - Auto mode tries `m3u8` first and falls back to `ts` once on a source error.
-  - If `allowed_output_formats` doesn't list `m3u8`, Auto uses `ts`.
+- **Stream URL:** `{server}/live/{user}/{pass}/{stream_id}.{m3u8|ts}`, with the user and password URL-encoded. Apple always uses `m3u8` (see [Platform differences](#platform-differences)).
+  - Android: Auto mode tries `m3u8` first and falls back to `ts` once on a source error.
+  - Android: if `allowed_output_formats` doesn't list `m3u8`, Auto uses `ts`. Apple refuses the sign-in instead, because it can't play `ts`.
 - **Guide:** `xmltv.php` is at `{server}/xmltv.php?username=&password=`.
 - **User agent:** the constant `BonairTV/0.1`. Make it configurable only if the panel rejects it.
 - **Never log URLs.** The credentials are in the path.
@@ -161,7 +161,9 @@ All requests go to `{server}/player_api.php?username=&password=[&action=]`.
 
 ## Networking and security
 - Cleartext is allowed (`usesCleartextTraffic="true"` on Android, `NSAllowsArbitraryLoads` on Apple). Many panels redirect `/live` to plain HTTP, and logos are often HTTP.
-- "Allow invalid certificates" is **off by default**. When on, the shared OkHttp client trusts any certificate and hostname. It covers the API, streams and logos, because streams are often redirected to load-balancer hosts.
+- "Allow invalid certificates" is **off by default**. What it covers differs by app (see [Platform differences](#platform-differences)).
+  - Android: when on, the shared OkHttp client trusts any certificate and hostname. It covers the API, streams and logos, because streams are often redirected to load-balancer hosts.
+  - Apple: it covers sign-in, the guide and logos. Video always checks certificates.
 - The password is encrypted with the Keystore on Android and kept in the Keychain on Apple. Nothing sensitive goes to logs.
 - No analytics and no third-party endpoints.
 
@@ -192,7 +194,7 @@ The two apps have the same files, by role.
 - The research estimates 4×720p is realistic on the MT8696T and 4×1080p30 is plausible but unproven.
 - Background tiles use `setMaxVideoSize(1280,720)`, `setMaxVideoBitrate(3_000_000)` and smaller buffers. This only helps when HLS offers more than one variant.
 - Tiles start one at a time, about 300 ms apart.
-- The PiP inset's SurfaceView uses `setZOrderMediaOverlay(true)` so it draws above the main video.
+- Android: the PiP inset's SurfaceView uses `setZOrderMediaOverlay(true)` so it draws above the main video.
 - If 4-up stutters on the device, the next step is an automatic tile-quality step-down. It is not built in v1.
 
 ## Test on the real device and panel
