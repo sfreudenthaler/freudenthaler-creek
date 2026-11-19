@@ -100,4 +100,13 @@ private func keyDown(_ code: UInt16) -> NSEvent {
     hook.keepOnTop = false
     #expect(window.level == .normal)
 }
+
+/// The title bar hid the top of the picture, more so in a small window: SwiftUI's window puts its content under the
+/// title bar, so the 16:9 lock held for the whole window and the TV layout was squeezed under the bar. The app's own
+/// window: the picture's area must start below the title bar.
+@MainActor @Test func titleBarSitsAboveThePicture() throws {
+    let window = try #require(NSApp.windows.first { $0.title == "BonairTV" })
+    #expect(window.contentLayoutRect == window.contentView?.bounds)
+    #expect(window.contentAspectRatio == NSSize(width: 16, height: 9))
+}
 #endif
