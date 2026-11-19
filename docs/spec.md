@@ -140,6 +140,7 @@ All requests go to `{server}/player_api.php?username=&password=[&action=]`.
 - **Categories:** `get_live_categories` returns `category_id` and `category_name`.
 - **Channels:** `get_live_streams`, all of them in one call, grouped locally. Fields: `stream_id`, `name`, `stream_icon`, `epg_channel_id`, `category_id` and `num`.
   - Numbers and IDs may arrive as strings, ints or null. Blank strings become null.
+  - A number out of range, like `1e20`, counts as missing, here and at login: `num` becomes 0 and `max_connections` 1.
 - **Stream URL:** `{server}/live/{user}/{pass}/{stream_id}.{m3u8|ts}`, with the user and password URL-encoded. Apple always uses `m3u8` (see [Platform differences](#platform-differences)).
   - Android: Auto mode tries `m3u8` first and falls back to `ts` once on a source error.
   - Android: if `allowed_output_formats` doesn't list `m3u8`, Auto uses `ts`. Apple refuses the sign-in instead, because it can't play `ts`.
@@ -187,8 +188,8 @@ The two apps have the same files, by role.
 | Settings screen | `SettingsScreen.kt` | `SettingsScreen.swift` |
 
 **Tests:**
-- Both apps run every case in [`fixtures/`](../fixtures/README.md): `app/src/test/.../FixtureTest.kt` and `tvos/BonairTVTests/FixtureTests.swift`. That covers lenient account, category and channel parsing, the auth rules, server-URL cleanup, credential encoding in URLs, XMLTV times, window and channel filtering, and search escaping.
-- Platform-only tests stay with each app. On Apple, `tvos/BonairTVTests/` covers gzip, the SQLite store, sessions and remote input, and `tvos/BonairTVUITests/` holds the UI tests against the fake panel.
+- Both apps run every case in [`fixtures/`](../fixtures/README.md): `app/src/test/.../FixtureTest.kt` and `tvos/BonairTVTests/FixtureTests.swift`. That covers lenient account, category and channel parsing, out-of-range numbers, the auth rules, server-URL cleanup, credential encoding in URLs, XMLTV times, window and channel filtering, gzipped guides, guides without a DOCTYPE, and search escaping.
+- Platform-only tests stay with each app. On Apple, `tvos/BonairTVTests/` covers the SQLite store, sessions and remote input, and `tvos/BonairTVUITests/` holds the UI tests against the fake panel.
 
 ## Multi-view performance plan
 - The research estimates 4×720p is realistic on the MT8696T and 4×1080p30 is plausible but unproven.

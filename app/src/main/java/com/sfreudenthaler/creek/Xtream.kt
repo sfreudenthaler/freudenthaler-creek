@@ -151,7 +151,7 @@ internal fun parseAccountInfo(body: String, nowMs: Long): AccountInfo {
     } catch (e: JSONException) {
         null // blank, HTML, [] ...
     }
-    if (user == null || user.optInt("auth") != 1) throw XtreamException("Invalid username or password")
+    if (user == null || user.int("auth", 0) != 1) throw XtreamException("Invalid username or password")
     val status = user.str("status").orEmpty()
     if (!status.equals("Active", ignoreCase = true)) throw XtreamException("Account ${status.ifEmpty { "inactive" }}")
     // Unix seconds; 0 treated as "never" too, since no real account expired in 1970.
@@ -161,8 +161,8 @@ internal fun parseAccountInfo(body: String, nowMs: Long): AccountInfo {
     return AccountInfo(
         status = status,
         expiresAt = expiresAt,
-        maxConnections = user.optInt("max_connections", 1),
-        activeConnections = user.optInt("active_cons", 0),
+        maxConnections = user.int("max_connections", 1),
+        activeConnections = user.int("active_cons", 0),
         formats = if (formats == null) emptyList() else List(formats.length()) { formats.optString(it) }.filter { it.isNotBlank() },
     )
 }
@@ -184,7 +184,7 @@ internal fun parseChannels(body: String): List<Channel> {
         out += Channel(
             id = id,
             name = o.str("name").orEmpty(),
-            num = o.optInt("num", 0),
+            num = o.int("num", 0),
             icon = o.str("stream_icon"),
             epgId = o.str("epg_channel_id"),
             categoryId = o.str("category_id"),
@@ -206,4 +206,14 @@ private fun JSONObject.str(key: String): String? {
     if (v == null || v == JSONObject.NULL) return null
     val s = v.toString().trim()
     return if (s.isEmpty() || s == "null") null else s
+}
+
+/**
+ * Int from a number or numeric string, else [fallback]. Out of range (`1e20` from a panel) falls back too, where
+ * optInt gives Int.MAX_VALUE on Android and wrapped digits on the JVM tests' org.json. Mirrors Apple's `int`,
+ * except that Apple's Int is 64-bit, so values between 2^31 and 2^63 fall back only here.
+ */
+private fun JSONObject.int(key: String, fallback: Int): Int {
+    val s = str(key) ?: return fallback
+    return s.toIntOrNull() ?: s.toDoubleOrNull()?.takeIf { it >= Int.MIN_VALUE && it <= Int.MAX_VALUE }?.toInt() ?: fallback
 }
