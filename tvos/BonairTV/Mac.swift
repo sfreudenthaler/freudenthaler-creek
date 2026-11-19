@@ -72,6 +72,10 @@ final class MacWindowHook: NSView {
         didSet { if revealed != oldValue { applyChrome() } }
     }
     private var fullScreen = false
+    /// #31: in full screen the pointer hides after this long without moving, so it doesn't sit on the picture.
+    var idleDelay: TimeInterval = 3
+    var hidePointer: () -> Void = { NSCursor.setHiddenUntilMouseMoves(true) } // back on the next move
+    private var idleTimer: Timer?
 
     override func viewWillMove(toWindow newWindow: NSWindow?) {
         super.viewWillMove(toWindow: newWindow)
@@ -96,19 +100,32 @@ final class MacWindowHook: NSView {
         let band: CGFloat = 60 // the title bar with its toolbar, and a little more
         addTrackingArea(NSTrackingArea(rect: NSRect(x: 0, y: bounds.height - band, width: bounds.width, height: band),
                                        options: [.mouseEnteredAndExited, .activeAlways], owner: self))
+        addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseMoved, .activeAlways, .inVisibleRect], owner: self))
     }
 
     override func mouseEntered(with event: NSEvent) { revealed = true }
     override func mouseExited(with event: NSEvent) { revealed = false }
+    override func mouseMoved(with event: NSEvent) { restartIdleTimer() }
 
     @objc private func enterFullScreen() {
         fullScreen = true
         applyChrome()
+        restartIdleTimer()
     }
 
     @objc private func exitFullScreen() {
         fullScreen = false
         applyChrome()
+        restartIdleTimer()
+    }
+
+    private func restartIdleTimer() {
+        idleTimer?.invalidate()
+        idleTimer = nil
+        guard fullScreen else { return }
+        idleTimer = Timer.scheduledTimer(withTimeInterval: idleDelay, repeats: false) { [weak self] _ in
+            MainActor.assumeIsolated { self?.hidePointer() }
+        }
     }
 
     private func applyChrome() {
