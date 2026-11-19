@@ -9,24 +9,43 @@ import Testing
 private let fixturesRoot = URL(filePath: #filePath).deletingLastPathComponent().appending(path: "../../fixtures").standardized
 private let now: Int64 = 1_730_980_800_000 // 2024-11-07T12:00:00Z: the "now" account cases are parsed at
 
-/// (input, expected) for each case in a fixtures folder. An empty folder or a case without its expected file fails.
-private func cases(_ dir: String) -> [(input: URL, expected: URL)] {
-    let folder = fixturesRoot.appending(path: dir)
+/// The files in a fixtures folder, sorted.
+private func files(_ dir: String) -> [URL] {
     // Regular, visible files only, like the Android side (Gradle skips .DS_Store and friends): Finder leaves .DS_Store.
-    let files = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: [.isRegularFileKey],
+    let files = (try? FileManager.default.contentsOfDirectory(at: fixturesRoot.appending(path: dir), includingPropertiesForKeys: [.isRegularFileKey],
                                                                options: .skipsHiddenFiles)) ?? []
-    let inputs = files
+    return files
         .filter { (try? $0.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true }
-        .filter { !$0.lastPathComponent.hasSuffix(".expected.json") }
         .sorted { $0.lastPathComponent < $1.lastPathComponent }
-    if inputs.isEmpty { Issue.record("no cases in \(folder.path)") }
+}
+
+/// A case's name: its file name up to the first dot.
+private func caseName(_ file: URL) -> String { String(file.lastPathComponent.prefix { $0 != "." }) }
+
+/// (input, expected) for each case in a fixtures folder. An empty folder, or an input or expected file without the other, fails.
+private func cases(_ dir: String) -> [(input: URL, expected: URL)] {
+    let all = files(dir)
+    let isExpected = { (file: URL) in file.lastPathComponent.hasSuffix(".expected.json") }
+    let inputs = all.filter { !isExpected($0) }
+    let byCase = Dictionary(uniqueKeysWithValues: all.filter(isExpected).map { (caseName($0), $0) })
+    if inputs.isEmpty { Issue.record("no cases in \(dir)") }
+    for name in Set(byCase.keys).subtracting(inputs.map(caseName)).sorted() {
+        Issue.record("\(dir)/\(name).expected.json has no input")
+    }
     return inputs.compactMap { input in
-        let expected = folder.appending(path: "\(input.lastPathComponent.prefix { $0 != "." }).expected.json")
-        guard FileManager.default.fileExists(atPath: expected.path) else {
-            Issue.record("\(input.lastPathComponent) has no \(expected.lastPathComponent)")
+        guard let expected = byCase[caseName(input)] else {
+            Issue.record("\(input.lastPathComponent) has no \(caseName(input)).expected.json")
             return nil
         }
         return (input, expected)
+    }
+}
+
+/// Runs `check` on each case in a fixtures folder. Whatever a case throws, a parser error included, is recorded
+/// under its file name, and the next case runs.
+private func eachCase(_ dir: String, _ check: (_ input: URL, _ expected: URL) throws -> Void) {
+    for c in cases(dir) {
+        do { try check(c.input, c.expected) } catch { Issue.record(error, "\(c.input.lastPathComponent)") }
     }
 }
 
@@ -57,12 +76,15 @@ private struct ExpectedChannel: Decodable {
     let categoryId: String?
 }
 
-@Test func accountFixtures() throws {
-    for c in cases("xtream/account") {
-        let want = try decode(ExpectedAccount.self, c.expected)
-        let name = c.input.lastPathComponent
+@Test func accountFixtures() {
+    eachCase("xtream/account") { input, expected in
+        let want = try decode(ExpectedAccount.self, expected)
+        let name = input.lastPathComponent
+        let body = try Data(contentsOf: input)
+        // An editor's newline would turn this into a "blank body" case, which passes too.
+        if name == "rejected-empty.txt" { #expect(body.isEmpty, "\(name) must stay 0 bytes") }
         do {
-            let info = try parseAccountInfo(Data(contentsOf: c.input), nowMs: now)
+            let info = try parseAccountInfo(body, nowMs: now)
             #expect(want.error == nil, "\(name) parsed, but should fail with \(want.error ?? "")")
             #expect(info.status == want.status, "\(name)")
             #expect(info.expiresAt == want.expiresAt, "\(name)")
@@ -75,30 +97,23 @@ private struct ExpectedChannel: Decodable {
     }
 }
 
-@Test func categoryFixtures() throws {
-    for c in cases("xtream/categories") {
-        let want = try decode([ExpectedCategory].self, c.expected).map { Category(id: $0.id, name: $0.name) }
-        #expect(parseCategories(try Data(contentsOf: c.input)) == want, "\(c.input.lastPathComponent)")
+@Test func categoryFixtures() {
+    eachCase("xtream/categories") { input, expected in
+        let want = try decode([ExpectedCategory].self, expected).map { Category(id: $0.id, name: $0.name) }
+        #expect(parseCategories(try Data(contentsOf: input)) == want, "\(input.lastPathComponent)")
     }
 }
 
-@Test func channelFixtures() throws {
-    for c in cases("xtream/channels") {
-        let want = try decode([ExpectedChannel].self, c.expected).map {
+@Test func channelFixtures() {
+    eachCase("xtream/channels") { input, expected in
+        let want = try decode([ExpectedChannel].self, expected).map {
             Channel(id: $0.id, name: $0.name, num: $0.num, icon: $0.icon, epgId: $0.epgId, categoryId: $0.categoryId)
         }
-        #expect(parseChannels(try Data(contentsOf: c.input)) == want, "\(c.input.lastPathComponent)")
+        #expect(parseChannels(try Data(contentsOf: input)) == want, "\(input.lastPathComponent)")
     }
 }
 
 // MARK: text tables and guides
-
-/// The rows of a table in fixtures/text: strings in, strings (or times) out. An empty table fails.
-private func table<Row: Decodable>(_ name: String, _ type: Row.Type) throws -> [Row] {
-    let rows = try decode([Row].self, fixturesRoot.appending(path: "text/\(name)"))
-    if rows.isEmpty { Issue.record("no rows in \(name)") }
-    return rows
-}
 
 private struct TextRow: Decodable {
     let input: String
@@ -121,22 +136,38 @@ private struct CredentialRow: Decodable {
     let xmltv: String
 }
 
-@Test func textTableFixtures() throws {
-    for r in try table("normalize-server.json", TextRow.self) {
+@Test func textTableFixtures() {
+    var read: Set<String> = []
+    /// The rows of a table in fixtures/text: strings in, strings (or times) out. An empty or unreadable table fails.
+    func table<Row: Decodable>(_ name: String, _ type: Row.Type) -> [Row] {
+        read.insert(name)
+        do {
+            let rows = try decode([Row].self, fixturesRoot.appending(path: "text/\(name)"))
+            if rows.isEmpty { Issue.record("no rows in \(name)") }
+            return rows
+        } catch {
+            Issue.record(error, "\(name)")
+            return []
+        }
+    }
+
+    for r in table("normalize-server.json", TextRow.self) {
         #expect(normalizeServer(r.input) == r.out, "normalizeServer(\(r.input))")
     }
-    for r in try table("credential-urls.json", CredentialRow.self) {
+    for r in table("credential-urls.json", CredentialRow.self) {
         let x = Xtream(account: Account(server: r.server, username: r.username, password: r.password), session: .shared)
         let ch = Channel(id: r.channelId, name: "", num: 0, icon: nil, epgId: nil, categoryId: nil)
         #expect(x.streamURL(ch).absoluteString == r.stream, "stream URL")
         #expect(x.xmltvURL().absoluteString == r.xmltv, "guide URL")
     }
-    for r in try table("xmltv-time.json", TimeRow.self) {
+    for r in table("xmltv-time.json", TimeRow.self) {
         #expect(parseXmltvTime(r.input) == r.out, "parseXmltvTime(\(r.input))")
     }
-    for r in try table("escape-like.json", TextRow.self) {
+    for r in table("escape-like.json", TextRow.self) {
         #expect(escapeLike(r.input) == r.out, "escapeLike(\(r.input))")
     }
+    let unread = Set(files("text").map(\.lastPathComponent)).subtracting(read)
+    #expect(unread.isEmpty, "tables in fixtures/text that no test reads: \(unread.sorted())")
 }
 
 private struct ExpectedGuide: Decodable {
@@ -154,18 +185,18 @@ private struct ExpectedProgramme: Decodable {
     let description: String
 }
 
-@Test func xmltvFixtures() throws {
-    for c in cases("xmltv") {
-        let want = try decode(ExpectedGuide.self, c.expected)
+@Test func xmltvFixtures() {
+    eachCase("xmltv") { input, expected in
+        let want = try decode(ExpectedGuide.self, expected)
         var out: [Programme] = []
         // As the app reads a guide: gunzip if needed, declare the HTML entities, then parse.
-        try parseXmltv(prepareXmltv(try gunzipIfNeeded(Data(contentsOf: c.input))), epgIds: Set(want.epgIds), from: want.from, to: want.to) {
+        try parseXmltv(prepareXmltv(try gunzipIfNeeded(Data(contentsOf: input))), epgIds: Set(want.epgIds), from: want.from, to: want.to) {
             out.append($0)
         }
         let programmes = want.programmes.map {
             Programme(epgId: $0.epgId, start: $0.start, end: $0.end, title: $0.title, description: $0.description)
         }
-        #expect(out == programmes, "\(c.input.lastPathComponent)")
+        #expect(out == programmes, "\(input.lastPathComponent)")
     }
 }
 
