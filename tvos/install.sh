@@ -44,7 +44,7 @@ while IFS=$'\t' read -r id udid name; do
         action=build
     else
         # Asleep, off the network, or a signing problem: report it and carry on with the rest.
-        reason=$(grep -h -m1 -i "error" "$tmp/build.log" "$tmp/install.log" 2> /dev/null | head -1 | cut -c1-160)
+        reason=$(grep -h -m1 -i "error" "$tmp/build.log" "$tmp/install.log" 2> /dev/null | head -1 | cut -c1-160 || true) # install.log is missing when the build failed
         echo "$name: skipped (${reason:-see xcodebuild output})"
     fi
 done < "$tmp/tvs.tsv"
