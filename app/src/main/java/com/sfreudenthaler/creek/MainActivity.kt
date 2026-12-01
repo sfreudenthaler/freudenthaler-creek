@@ -13,13 +13,16 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -29,6 +32,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
@@ -43,6 +47,7 @@ import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.OutlinedButton
 import androidx.tv.material3.Surface
 import androidx.tv.material3.SurfaceDefaults
+import androidx.tv.material3.Switch
 import androidx.tv.material3.Text
 import androidx.tv.material3.Typography
 import androidx.tv.material3.darkColorScheme
@@ -51,6 +56,7 @@ import coil3.SingletonImageLoader
 import coil3.annotation.DelicateCoilApi
 import coil3.network.okhttp.OkHttpNetworkFetcherFactory
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import okhttp3.Call
 
@@ -98,6 +104,7 @@ private fun Root(app: App, finish: () -> Unit) {
     val saved = rememberSaveableStateHolder()
     var loading by remember { mutableStateOf(app.signedIn) } // true from the first frame, so the guide never flashes empty
     var loadError by remember { mutableStateOf<String?>(null) }
+    var loadRetryable by remember { mutableStateOf(false) }
 
     fun load() {
         loading = true
@@ -109,6 +116,7 @@ private fun Root(app: App, finish: () -> Unit) {
                 throw e
             } catch (e: Exception) {
                 loadError = e.message ?: "Couldn't load channels"
+                loadRetryable = (e as? XtreamException)?.retryable == true
                 return@launch
             } finally {
                 loading = false
@@ -135,7 +143,7 @@ private fun Root(app: App, finish: () -> Unit) {
         Screen.Guide -> saved.SaveableStateProvider("guide") {
             when {
                 loading -> Loading()
-                loadError != null -> LoadError(loadError!!, onRetry = ::load, onSettings = { push(Screen.Settings) })
+                loadError != null -> LoadError(app, loadError!!, loadRetryable, onRetry = ::load, onSettings = { push(Screen.Settings) })
                 else -> GuideScreen(
                     app,
                     onPlay = { list, i -> push(Screen.Player(list, i)) },
@@ -193,9 +201,18 @@ private fun Loading() {
 }
 
 @Composable
-private fun LoadError(message: String, onRetry: () -> Unit, onSettings: () -> Unit) {
+private fun LoadError(app: App, message: String, retryable: Boolean, onRetry: () -> Unit, onSettings: () -> Unit) {
     val retry = remember { FocusRequester() }
     LaunchedEffect(Unit) { retry.requestFocus() }
+    var auto by remember { mutableStateOf(app.store.autoRetry) }
+    val counting = retryable && auto
+    var left by remember(counting) { mutableIntStateOf(AUTO_RETRY_SECONDS) }
+    // Retry shows the spinner, so a failed retry composes this screen afresh and the countdown starts over.
+    // ponytail: keeps polling while the app is in the background too; gate on lifecycle if that ever matters.
+    if (counting) LaunchedEffect(Unit) {
+        while (left > 0) { delay(1_000); left-- }
+        onRetry()
+    }
     Column(
         Modifier.fillMaxSize().padding(48.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically),
@@ -209,10 +226,20 @@ private fun LoadError(message: String, onRetry: () -> Unit, onSettings: () -> Un
             textAlign = TextAlign.Center,
             modifier = Modifier.widthIn(max = 640.dp),
         )
-        Text("Press OK to retry", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(
+            if (counting) "Retrying in $left s" else "Press OK to retry",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
         // Settings is the way out for TLS or account problems (certificate toggle, sign out).
         Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
             Button(onClick = onRetry, modifier = Modifier.focusRequester(retry)) { Text("Retry") }
+            // Only 5xx: the server is struggling and may recover. Retrying a wrong password just repeats the error.
+            if (retryable) OutlinedButton(onClick = { auto = !auto; app.store.autoRetry = auto }) {
+                Text("Auto-retry")
+                Spacer(Modifier.width(12.dp))
+                Switch(checked = auto, onCheckedChange = null, modifier = Modifier.focusProperties { canFocus = false })
+            }
             OutlinedButton(onClick = onSettings) { Text("Settings") }
         }
     }
@@ -228,6 +255,9 @@ private fun Spinner() {
         drawArc(color, 0f, 270f, useCenter = false, style = Stroke(4.dp.toPx(), cap = StrokeCap.Round))
     }
 }
+
+// Gentle on a panel that's already struggling; the user can still press Retry any time.
+private const val AUTO_RETRY_SECONDS = 30
 
 private val CreekColors = darkColorScheme(
     primary = Color(0xFF3FA7D6),

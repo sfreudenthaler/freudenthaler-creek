@@ -72,6 +72,7 @@ struct RootView: View {
     @State private var stack: [Screen]
     @State private var loading: Bool // true from the first frame, so the guide never flashes empty
     @State private var loadError: String?
+    @State private var loadRetryable = false
     @State private var guide = GuideState()
     @State private var pick = GuideState()
     @Environment(\.scenePhase) private var phase
@@ -134,7 +135,8 @@ struct RootView: View {
             if loading {
                 Loading()
             } else if let loadError {
-                LoadError(message: loadError, onRetry: load, onSettings: { push(.settings) })
+                LoadError(store: app.store, message: loadError, retryable: loadRetryable, onRetry: load,
+                          onSettings: { push(.settings) })
             } else {
                 GuideScreen(
                     app: app, state: guide,
@@ -197,6 +199,7 @@ struct RootView: View {
                 return
             } catch {
                 loadError = error.localizedDescription
+                loadRetryable = (error as? XtreamError)?.retryable ?? false
                 loading = false
                 return
             }
@@ -225,17 +228,25 @@ private struct Loading: View {
     }
 }
 
+/// Gentle on a panel that's already struggling; the user can still press Retry any time.
+private let autoRetrySeconds = 30
+
 private struct LoadError: View {
+    let store: Store
     let message: String
+    let retryable: Bool
     let onRetry: () -> Void
     let onSettings: () -> Void
     @FocusState private var retryFocused: Bool
+    @State private var left = autoRetrySeconds
+
+    private var counting: Bool { retryable && store.autoRetry }
 
     var body: some View {
         VStack(spacing: 28) {
             Text("Couldn't load channels").font(Theme.title2)
             Text(message).font(Theme.title3).foregroundStyle(Theme.error).multilineTextAlignment(.center).frame(maxWidth: 1280)
-            Text("Press OK to retry").font(Theme.callout).foregroundStyle(Theme.onSurfaceVariant)
+            Text(counting ? "Retrying in \(left) s" : "Press OK to retry").font(Theme.callout).foregroundStyle(Theme.onSurfaceVariant)
             // Settings is the way out for TLS or account problems (certificate toggle, sign out).
             HStack(spacing: 32) {
                 Button("Retry", action: onRetry)
@@ -244,10 +255,25 @@ private struct LoadError: View {
                 #if os(macOS)
                     .keyboardShortcut(.defaultAction) // "Press OK to retry": Return
                 #endif
+                // Only 5xx: the server is struggling and may recover. Retrying a wrong password just repeats the error.
+                if retryable {
+                    Button(store.autoRetry ? "Auto-retry: On" : "Auto-retry: Off") { store.autoRetry.toggle() }
+                        .macFocusable()
+                }
                 Button("Settings", action: onSettings).macFocusable()
             }
         }
         .padding(96)
         .defaultFocus($retryFocused, true)
+        // Retry shows the spinner, so a failed retry builds this screen afresh and the countdown starts over.
+        .task(id: counting) {
+            left = autoRetrySeconds
+            guard counting else { return }
+            while left > 0 {
+                do { try await Task.sleep(for: .seconds(1)) } catch { return } // toggled off or screen left
+                left -= 1
+            }
+            onRetry()
+        }
     }
 }

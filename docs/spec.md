@@ -145,6 +145,7 @@ All requests go to `{server}/player_api.php?username=&password=[&action=]`.
   - Android: Auto mode tries `m3u8` first and falls back to `ts` once on a source error.
   - Android: if `allowed_output_formats` doesn't list `m3u8`, Auto uses `ts`. Apple refuses the sign-in instead, because it can't play `ts`.
 - **Guide:** `xmltv.php` is at `{server}/xmltv.php?username=&password=`.
+- **Server errors (5xx):** each request (API and guide) is tried up to 8 times, 0.5 s apart, because an overloaded panel turns away most requests but not all. If loading channels still fails, the error screen offers an Auto-retry toggle (off by default, remembered) that retries every 30 s. Retry stays.
 - **User agent:** the constant `BonairTV/0.1`. Make it configurable only if the panel rejects it.
 - **Never log URLs.** The credentials are in the path.
 
