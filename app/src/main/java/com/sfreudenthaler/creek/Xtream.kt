@@ -48,8 +48,11 @@ data class Channel(
     val categoryId: String?,
 )
 
-/** Error whose message is safe to show the user. It must never contain credentials. */
-class XtreamException(message: String, cause: Throwable? = null) : Exception(message, cause)
+/**
+ * Error whose message is safe to show the user. It must never contain credentials.
+ * [retryable]: the server said it's temporarily failing (5xx), so the same request may work later.
+ */
+class XtreamException(message: String, cause: Throwable? = null, val retryable: Boolean = false) : Exception(message, cause)
 
 object Http {
     const val USER_AGENT = "BonairTV/0.1"
@@ -124,13 +127,29 @@ class Xtream(val account: Account, private val http: OkHttpClient) {
     }
 }
 
-/** GETs [url] and hands the body to [read]. HTTP and IO failures become XtreamException with a safe message (no URL). */
-internal fun <T> fetch(http: OkHttpClient, url: HttpUrl, read: (ResponseBody) -> T): T = try {
+/**
+ * GETs [url] and hands the body to [read]. HTTP and IO failures become XtreamException with a safe message (no URL).
+ * A 5xx is tried up to [tries] times, [pauseMs] apart: an overloaded panel's nginx turns away most requests, not all
+ * (seen 2026-11-30: ~1 in 4 got through, however they were spaced). [read] only ever runs once, on a 2xx.
+ */
+internal fun <T> fetch(http: OkHttpClient, url: HttpUrl, tries: Int = 8, pauseMs: Long = 500, read: (ResponseBody) -> T): T {
+    repeat(tries - 1) {
+        try {
+            return fetchOnce(http, url, read)
+        } catch (e: XtreamException) {
+            if (!e.retryable) throw e
+        }
+        Thread.sleep(pauseMs) // callers are already on Dispatchers.IO
+    }
+    return fetchOnce(http, url, read)
+}
+
+private fun <T> fetchOnce(http: OkHttpClient, url: HttpUrl, read: (ResponseBody) -> T): T = try {
     http.newCall(Request.Builder().url(url).build()).execute().use { r ->
         when (r.code) {
             in 200..299 -> read(r.body)
             401, 403 -> throw XtreamException("Invalid username or password")
-            else -> throw XtreamException("Server error ${r.code}")
+            else -> throw XtreamException("Server error ${r.code}", retryable = r.code in 500..599)
         }
     }
 } catch (e: IOException) {

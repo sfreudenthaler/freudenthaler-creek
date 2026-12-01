@@ -35,9 +35,14 @@ nonisolated struct Channel: Equatable, Hashable, Identifiable, Sendable {
 }
 
 /// Error whose message is safe to show the user. It must never contain credentials.
+/// [retryable]: the server said it's temporarily failing (5xx), so the same request may work later.
 nonisolated struct XtreamError: LocalizedError, Equatable, Sendable {
     let message: String
-    init(_ message: String) { self.message = message }
+    var retryable = false
+    init(_ message: String, retryable: Bool = false) {
+        self.message = message
+        self.retryable = retryable
+    }
     var errorDescription: String? { message }
 }
 
@@ -121,8 +126,24 @@ private nonisolated let queryAllowed = CharacterSet(charactersIn: "ABCDEFGHIJKLM
 private nonisolated func path(_ s: String) -> String { s.addingPercentEncoding(withAllowedCharacters: pathAllowed) ?? s }
 private nonisolated func query(_ s: String) -> String { s.addingPercentEncoding(withAllowedCharacters: queryAllowed) ?? s }
 
-/// GETs [url]. HTTP and network failures become XtreamError with a safe message (no URL).
+/// GETs [url]. HTTP and network failures become XtreamError with a safe message (no URL). A 5xx is retried (see below).
 nonisolated func fetch(_ session: URLSession, _ url: URL, timeout: TimeInterval = 30) async throws -> Data {
+    try await retryingServerErrors { try await fetchOnce(session, url, timeout: timeout) }
+}
+
+/// Runs [op] up to [tries] times while it throws a retryable XtreamError (5xx), [pause] apart: an overloaded panel's
+/// nginx turns away most requests, not all (seen 2026-11-30: ~1 in 4 got through, however they were spaced).
+nonisolated func retryingServerErrors<T>(
+    tries: Int = 8, pause: Duration = .milliseconds(500), _ op: () async throws -> T
+) async throws -> T {
+    for _ in 1..<tries {
+        do { return try await op() } catch let e as XtreamError where e.retryable {}
+        try await Task.sleep(for: pause)
+    }
+    return try await op()
+}
+
+private nonisolated func fetchOnce(_ session: URLSession, _ url: URL, timeout: TimeInterval) async throws -> Data {
     var req = URLRequest(url: url)
     req.timeoutInterval = timeout
     let data: Data
@@ -136,7 +157,7 @@ nonisolated func fetch(_ session: URLSession, _ url: URL, timeout: TimeInterval 
     switch code {
     case 200..<300: return data
     case 401, 403: throw XtreamError("Invalid username or password")
-    default: throw XtreamError("Server error \(code)")
+    default: throw XtreamError("Server error \(code)", retryable: (500..<600).contains(code))
     }
 }
 

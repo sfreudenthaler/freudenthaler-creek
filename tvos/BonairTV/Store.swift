@@ -18,6 +18,11 @@ final class Store {
         didSet { defaults.set(insecureTLS, forKey: "insecure_tls") }
     }
 
+    /// Retry a 5xx "Couldn't load channels" by itself. Off by default; the toggle is on that error screen.
+    var autoRetry: Bool {
+        didSet { defaults.set(autoRetry, forKey: "auto_retry") }
+    }
+
     /// -12...12, default 0.
     var epgOffsetHours: Int {
         get { offset }
@@ -41,6 +46,7 @@ final class Store {
         self.defaults = defaults
         service = keychainService
         insecureTLS = defaults.bool(forKey: "insecure_tls")
+        autoRetry = defaults.bool(forKey: "auto_retry")
         offset = defaults.integer(forKey: "epg_offset_hours")
         favorites = Set(defaults.array(forKey: "favorites") as? [Int] ?? [])
         recents = defaults.array(forKey: "recents") as? [Int] ?? []

@@ -42,6 +42,11 @@ class Store(context: Context) {
         get() = prefs.getBoolean("insecure_tls", false)
         set(value) = prefs.edit().putBoolean("insecure_tls", value).apply()
 
+    /** Retry a 5xx "Couldn't load channels" by itself. Off by default; the toggle is on that error screen. */
+    var autoRetry: Boolean
+        get() = prefs.getBoolean("auto_retry", false)
+        set(value) = prefs.edit().putBoolean("auto_retry", value).apply()
+
     /** "auto" | "m3u8" | "ts". Defaults to "auto". */
     var streamFormat: String
         get() = prefs.getString("stream_format", null) ?: "auto"
