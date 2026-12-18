@@ -1,6 +1,7 @@
 package com.sfreudenthaler.creek
 
 import android.content.Context
+import android.media.MediaCodecList
 import android.os.Handler
 import android.os.Looper
 import android.view.SurfaceView
@@ -20,7 +21,9 @@ import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.DefaultLoadControl
+import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy
 import androidx.media3.ui.AspectRatioFrameLayout
@@ -33,8 +36,18 @@ import okhttp3.OkHttpClient
  * [multi] sets smaller buffers, for multi-view tiles.
  */
 @OptIn(UnstableApi::class)
-class LivePlayer(context: Context, http: OkHttpClient, multi: Boolean = false) {
-    val exo: ExoPlayer = ExoPlayer.Builder(context)
+class LivePlayer(context: Context, http: OkHttpClient, multi: Boolean = false, pipDecoder: Boolean = false) {
+    // Decoder fallback: the Bell Fibe box's main AVC decoder allows 1 instance, so a second player must move on
+    // to its PiP decoder (OMX.bcm.vdec.redux.avc), then software (c2.android.avc.decoder). Without it, init fails with NO_MEMORY.
+    // [pipDecoder] tries the PiP decoder first, so tile 1 never races tile 0 for the main one. No-op where there's no redux decoder.
+    val exo: ExoPlayer = ExoPlayer.Builder(
+        context,
+        DefaultRenderersFactory(context).setEnableDecoderFallback(true).apply {
+            if (pipDecoder) setMediaCodecSelector { mime, secure, tunneling ->
+                MediaCodecSelector.DEFAULT.getDecoderInfos(mime, secure, tunneling).sortedByDescending { ".redux." in it.name }
+            }
+        },
+    )
         .setMediaSourceFactory(
             DefaultMediaSourceFactory(OkHttpDataSource.Factory(http))
                 // 6 load retries (0-5 s apart) inside Media3 before an error reaches our own backoff below.
@@ -78,6 +91,14 @@ class LivePlayer(context: Context, http: OkHttpClient, multi: Boolean = false) {
     /** play() was called and stop()/release() hasn't been, i.e. this player is meant to be streaming. */
     private var playing = false
     private var backgrounded = false
+    private var firstFrame = false
+    private var leaderWaits = 0
+
+    /**
+     * Broadcom hands out its hardware video windows in decoder-start order, and the second window only shows above the first.
+     * So the PiP tile waits for its leader's first frame (up to 5 s) before starting. Null everywhere else.
+     */
+    var leader: () -> LivePlayer? = { null }
 
     init {
         exo.addListener(object : Player.Listener {
@@ -86,12 +107,16 @@ class LivePlayer(context: Context, http: OkHttpClient, multi: Boolean = false) {
             }
 
             override fun onPlayerError(e: PlaybackException) = recover(e)
+
+            override fun onRenderedFirstFrame() {
+                firstFrame = true
+            }
         })
     }
 
     /** [format] is "auto" | "m3u8" | "ts". Auto tries m3u8 and falls back to ts once on a source error. */
     fun play(xtream: Xtream, channel: Channel, format: String) {
-        handler.removeCallbacks(retry)
+        handler.removeCallbacksAndMessages(null)
         errorState = null
         retries = 0
         playing = true
@@ -103,14 +128,14 @@ class LivePlayer(context: Context, http: OkHttpClient, multi: Boolean = false) {
     }
 
     fun stop() {
-        handler.removeCallbacks(retry)
+        handler.removeCallbacksAndMessages(null)
         errorState = null
         playing = false
         exo.stop()
     }
 
     fun release() {
-        handler.removeCallbacks(retry)
+        handler.removeCallbacksAndMessages(null)
         playing = false
         exo.release()
     }
@@ -133,6 +158,13 @@ class LivePlayer(context: Context, http: OkHttpClient, multi: Boolean = false) {
 
     private fun load(ext: String) {
         this.ext = ext
+        firstFrame = false
+        val l = leader()
+        if (l != null && (l.playing || l.backgrounded) && !l.firstFrame && leaderWaits++ < 25) {
+            handler.postDelayed({ if (playing) load(ext) }, 200)
+            return
+        }
+        leaderWaits = 0
         val item = MediaItem.Builder()
             .setUri(xtream!!.streamUrl(channel!!, ext))
             // .ts has no MIME on purpose: DefaultMediaSourceFactory then plays it as progressive MPEG-TS.
@@ -161,6 +193,14 @@ class LivePlayer(context: Context, http: OkHttpClient, multi: Boolean = false) {
         }
     }
 }
+
+/**
+ * Broadcom boxes (Bell Fibe) have one main and one PiP ("redux") hardware decoder, and two hardware video windows.
+ * The second window only shows on top of the first, so multi-view there is PiP only. A third stream would be software
+ * decoded, which can't keep up with 1080p.
+ * ponytail: detects Broadcom by name only; sum MediaCodecInfo max instances if another 2-decoder box turns up.
+ */
+val broadcomPip: Boolean by lazy { MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos.any { ".redux." in it.name } }
 
 /** A PlayerView with a SurfaceView, no controller, fit resize mode, and screen kept on. [overlay] calls setZOrderMediaOverlay, for the PiP inset. */
 @OptIn(UnstableApi::class)
