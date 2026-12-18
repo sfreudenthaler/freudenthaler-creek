@@ -147,6 +147,8 @@ private struct Tile: View {
     let focused: Bool
     let inset: Bool
     let player: LivePlayer
+    /// The channel name shows for 4 s, like the player's banner: on open (the picker re-creates this screen) and when focus lands here.
+    @State private var label = true
 
     var body: some View {
         ZStack {
@@ -166,6 +168,9 @@ private struct Tile: View {
                     .background(.black.opacity(0.6), in: RoundedRectangle(cornerRadius: 6))
                     .padding(12)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
+                    // Faded, not removed, so VoiceOver and the UI tests still find it.
+                    .opacity(label ? 1 : 0)
+                    .animation(.easeOut(duration: 0.3), value: label)
                     .accessibilityIdentifier("tileName")
                     .accessibilityValue(focused ? "focused" : "")
             } else {
@@ -178,5 +183,11 @@ private struct Tile: View {
         // The border sits in padding outside the video, so it never draws over it.
         .padding(6)
         .overlay(Rectangle().stroke(focused ? .white : .clear, lineWidth: 6))
+        .task(id: "\(ch?.name ?? "")|\(focused)") {
+            guard focused || label else { return }
+            label = true
+            try? await Task.sleep(for: .seconds(4))
+            if !Task.isCancelled { label = false }
+        }
     }
 }
