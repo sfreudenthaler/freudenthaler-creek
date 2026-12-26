@@ -17,7 +17,7 @@ Both talk to the same panel and are tested against the same fake panel (`tools/f
 
 | | Android TV | Apple |
 |---|---|---|
-| Playback | Media3. Settings → Stream format: Auto (HLS, falling back to TS once), HLS or TS | AVFoundation, HLS only, so there's no Stream format setting. A 503 is retried every 0.5 s up to 20 times; otherwise a failed stream reloads once, then retries with backoff |
+| Playback | Media3. Settings → Stream format: Auto (HLS, falling back to TS once), HLS or TS. A 503 is retried every 0.5 s up to 20 times before the fallback and backoff | AVFoundation, HLS only, so there's no Stream format setting. A 503 is retried every 0.5 s up to 20 times; otherwise a failed stream reloads once, then retries with backoff |
 | ☰ menu | The ☰ button; on remotes without one (Bell), hold OK | Siri Remote: hold the clickpad, or press Play/Pause. Mac: Space or right-click |
 | Moving and selecting | D-pad and OK. CH+ / CH− zap in the player | Siri Remote clickpad or swipes. Mac: arrow keys, two-finger scroll, Return or a click |
 | Back | Back | Back. Mac: Esc, or ‹ Back in the title bar |

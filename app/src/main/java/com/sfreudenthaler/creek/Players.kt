@@ -14,11 +14,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.HttpDataSource
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
@@ -26,9 +28,31 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy
+import androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import okhttp3.OkHttpClient
+
+private const val BUSY_RETRIES = 20
+
+/**
+ * How long Media3 waits before retrying a load that failed [errorCount] times in a row, or C.TIME_UNSET to give up.
+ * A busy panel's 503 gets 20 quick retries: it turns away most requests, not all, so waiting longer doesn't help.
+ * Anything else gets 6, at Media3's [normal] delay (0-5 s).
+ */
+internal fun loadRetryDelayMs(httpCode: Int?, errorCount: Int, normal: Long): Long = when {
+    httpCode == 503 && errorCount <= BUSY_RETRIES -> 500
+    errorCount > 6 -> C.TIME_UNSET
+    else -> normal
+}
+
+/** The minimum retry count can't depend on the error, so it's the larger one; [loadRetryDelayMs] ends the others sooner. */
+@OptIn(UnstableApi::class)
+private object LoadRetryPolicy : DefaultLoadErrorHandlingPolicy(BUSY_RETRIES) {
+    override fun getRetryDelayMsFor(info: LoadErrorHandlingPolicy.LoadErrorInfo) = loadRetryDelayMs(
+        (info.exception as? HttpDataSource.InvalidResponseCodeException)?.responseCode, info.errorCount, super.getRetryDelayMsFor(info),
+    )
+}
 
 /**
  * One live ExoPlayer with recovery built in. It uses [http] through OkHttpDataSource, so the UA and TLS
@@ -50,9 +74,9 @@ class LivePlayer(context: Context, http: OkHttpClient, multi: Boolean = false, p
     )
         .setMediaSourceFactory(
             DefaultMediaSourceFactory(OkHttpDataSource.Factory(http))
-                // 6 load retries (0-5 s apart) inside Media3 before an error reaches our own backoff below.
+                // Load retries inside Media3 before an error reaches our own backoff below.
                 // ponytail: 4xx (e.g. over the connection limit) retries too; fail fast on it once we see how the panel reports that.
-                .setLoadErrorHandlingPolicy(DefaultLoadErrorHandlingPolicy(6))
+                .setLoadErrorHandlingPolicy(LoadRetryPolicy)
         )
         .apply {
             if (multi) setLoadControl(DefaultLoadControl.Builder().setBufferDurationsMs(5_000, 15_000, 1_000, 2_000).build())
