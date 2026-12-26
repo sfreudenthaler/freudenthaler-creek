@@ -17,7 +17,7 @@ Both talk to the same panel and are tested against the same fake panel (`tools/f
 
 | | Android TV | Apple |
 |---|---|---|
-| Playback | Media3. Settings → Stream format: Auto (HLS, falling back to TS once), HLS or TS | AVFoundation, HLS only, so there's no Stream format setting. A failed stream reloads once, then retries with backoff |
+| Playback | Media3. Settings → Stream format: Auto (HLS, falling back to TS once), HLS or TS | AVFoundation, HLS only, so there's no Stream format setting. A 503 is retried every 0.5 s up to 20 times; otherwise a failed stream reloads once, then retries with backoff |
 | ☰ menu | The ☰ button; on remotes without one (Bell), hold OK | Siri Remote: hold the clickpad, or press Play/Pause. Mac: Space or right-click |
 | Moving and selecting | D-pad and OK. CH+ / CH− zap in the player | Siri Remote clickpad or swipes. Mac: arrow keys, two-finger scroll, Return or a click |
 | Back | Back | Back. Mac: Esc, or ‹ Back in the title bar |
@@ -194,7 +194,7 @@ The two apps have the same files, by role.
 
 ## Multi-view performance plan
 - The research estimates 4×720p is realistic on the MT8696T and 4×1080p30 is plausible but unproven.
-- Background tiles use `setMaxVideoSize(1280,720)`, `setMaxVideoBitrate(3_000_000)` and smaller buffers. This only helps when HLS offers more than one variant.
+- Background tiles use `setMaxVideoSize(1280,720)`, `setMaxVideoBitrate(3_000_000)` and (Android only) smaller buffers. This only helps when HLS offers more than one variant.
 - Tiles start one at a time, about 300 ms apart.
 - Android: the PiP inset's SurfaceView uses `setZOrderMediaOverlay(true)` so it draws above the main video.
 - If 4-up stutters on the device, the next step is an automatic tile-quality step-down. It is not built in v1.

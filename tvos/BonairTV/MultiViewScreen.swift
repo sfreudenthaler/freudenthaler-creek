@@ -22,7 +22,7 @@ struct MultiViewScreen: View {
     let onBack: () -> Void
 
     /// Cheap to create: each LivePlayer builds its AVPlayer only when a tile first plays.
-    @State private var players = (0..<4).map { _ in LivePlayer(multi: true) }
+    @State private var players = (0..<4).map { _ in LivePlayer() }
     @State private var menu = false
 
     private var pip: Bool { app.layout == .pip }
