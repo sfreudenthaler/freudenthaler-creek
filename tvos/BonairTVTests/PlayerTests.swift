@@ -24,6 +24,28 @@ import Testing
     #expect(p.onError() == .reloadNow)
 }
 
+// An overloaded panel turns away most stream requests with a 503, not all: try again quickly, then back off as usual.
+@Test func busyServerRetriesQuicklyThenBacksOff() {
+    var p = RetryPolicy()
+    for _ in 0..<20 { #expect(p.onError(busy: true) == .retry(after: 0.5)) }
+    #expect(p.onError(busy: true) == .reloadNow)
+    #expect(p.onError(busy: true) == .retry(after: 2))
+    p.onReady()
+    #expect(p.onError(busy: true) == .retry(after: 0.5)) // recovered: quick tries again
+}
+
+// The codes AVFoundation really gives for a 503 and a 500 (probed 2026-12-22): only the underlying error tells them apart.
+@Test func only503IsServerBusy() {
+    func error(_ code: Int) -> NSError {
+        NSError(domain: NSURLErrorDomain, code: -1008, userInfo: [
+            NSUnderlyingErrorKey: NSError(domain: "CoreMediaErrorDomain", code: code),
+        ])
+    }
+    #expect(isServerBusy(error(-16849)))
+    #expect(!isServerBusy(error(-16847)))
+    #expect(!isServerBusy(nil))
+}
+
 // Review Focus 4: a backgrounded or stopped player holds no stream, so it doesn't count against the connection limit.
 @Test func backgroundReleasesItem() {
     let x = Xtream(account: Account(server: "http://localhost:9", username: "u", password: "p"), session: .shared)

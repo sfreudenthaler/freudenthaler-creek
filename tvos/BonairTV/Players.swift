@@ -5,6 +5,8 @@ import SwiftUI
 
 /// What to do after a playback failure. The first failure after play() reloads at once (Fire TV's one-shot
 /// HLS→TS fallback); then up to 5 retries with 2–16 s backoff; then give up and show an error.
+/// A busy server (503) first gets up to 20 quick retries: an overloaded panel turns away most requests, not all, so
+/// waiting longer doesn't help (seen 2026-12-22: about 1 in 6 got through).
 nonisolated struct RetryPolicy: Equatable {
     enum Action: Equatable {
         case reloadNow
@@ -13,9 +15,14 @@ nonisolated struct RetryPolicy: Equatable {
     }
 
     private var retries = 0
+    private var busyRetries = 0
     private var reloaded = false
 
-    mutating func onError() -> Action {
+    mutating func onError(busy: Bool = false) -> Action {
+        if busy, busyRetries < 20 {
+            busyRetries += 1
+            return .retry(after: 0.5)
+        }
         if !reloaded {
             reloaded = true
             return .reloadNow
@@ -26,12 +33,26 @@ nonisolated struct RetryPolicy: Equatable {
     }
 
     /// Playback recovered: the backoff starts over.
-    mutating func onReady() { retries = 0 }
+    mutating func onReady() {
+        retries = 0
+        busyRetries = 0
+    }
 
     mutating func reset() {
-        retries = 0
+        onReady()
         reloaded = false
     }
+}
+
+/// Whether a playback error is an HTTP 503. AVFoundation reports every 5xx as -1008; only the underlying CoreMedia error
+/// (undocumented, probed 2026-12-22) says which one it was.
+nonisolated func isServerBusy(_ error: Error?) -> Bool {
+    var e = error as NSError?
+    while let x = e {
+        if x.domain == "CoreMediaErrorDomain", x.code == -16849 { return true }
+        e = x.userInfo[NSUnderlyingErrorKey] as? NSError
+    }
+    return false
 }
 
 /// Counts consecutive seconds spent waiting for data; fires once after more than 15 (a live stream can stall without
@@ -49,7 +70,6 @@ nonisolated struct StallWatch {
 
 /// One live HLS stream. Sends BonairTV's user agent, recovers from failures and stalls, and drops its stream
 /// completely on stop()/background() so it never holds one of the account's connections off screen.
-/// [multi] uses a smaller forward buffer, for multi-view tiles.
 @Observable
 final class LivePlayer {
     /// Created on first use: SwiftUI may build and discard LivePlayers when it re-creates a view's @State.
@@ -72,7 +92,6 @@ final class LivePlayer {
         didSet { applyCap() }
     }
 
-    @ObservationIgnored private let multi: Bool
     @ObservationIgnored private(set) var policy = RetryPolicy()
     /// The item whose failure was last counted: AVFoundation can report one failure twice (status + notification).
     @ObservationIgnored private weak var lastFailed: AVPlayerItem?
@@ -84,10 +103,6 @@ final class LivePlayer {
     @ObservationIgnored private var watchdog: Task<Void, Never>?
     @ObservationIgnored private var statusObservation: NSKeyValueObservation?
     @ObservationIgnored private var failObserver: NSObjectProtocol?
-
-    init(multi: Bool = false) {
-        self.multi = multi
-    }
 
     func play(_ xtream: Xtream, _ channel: Channel) {
         retryTask?.cancel()
@@ -127,8 +142,9 @@ final class LivePlayer {
 
     private func load() {
         guard let url else { return }
+        // No preferredForwardBufferDuration, not even for multi-view tiles: with 5 s, streams whose video starts ~2 s after
+        // their audio filled the buffer and never started (seen 2026-12-22).
         let item = AVPlayerItem(asset: AVURLAsset(url: url, options: [AVURLAssetHTTPUserAgentKey: Http.userAgent]))
-        if multi { item.preferredForwardBufferDuration = 5 }
         watch(item)
         player.replaceCurrentItem(with: item)
         applyCap()
@@ -158,8 +174,10 @@ final class LivePlayer {
             forName: AVPlayerItem.failedToPlayToEndTimeNotification, object: item, queue: .main
         ) { [weak self] note in
             let failedItem = note.object as? AVPlayerItem
-            let code = (note.userInfo?[AVPlayerItemFailedToPlayToEndTimeErrorKey] as? NSError)?.code ?? 0
-            MainActor.assumeIsolated { self?.failed(failedItem, code: code) }
+            let e = note.userInfo?[AVPlayerItemFailedToPlayToEndTimeErrorKey] as? NSError
+            let code = e?.code ?? 0
+            let busy = isServerBusy(e)
+            MainActor.assumeIsolated { self?.failed(failedItem, code: code, busy: busy) }
         }
         // Review Focus 5: a live stream can stall without ever failing. Waiting over 15 s counts as an error.
         watchdog?.cancel()
@@ -179,17 +197,17 @@ final class LivePlayer {
         guard item === player.currentItem else { return }
         switch item.status {
         case .readyToPlay: policy.onReady()
-        case .failed: failed(item, code: (item.error as NSError?)?.code ?? 0)
+        case .failed: failed(item, code: (item.error as NSError?)?.code ?? 0, busy: isServerBusy(item.error))
         default: break
         }
     }
 
     /// Counts a failure of [item] once, and only while it's the current item.
-    func failed(_ item: AVPlayerItem?, code: Int) {
+    func failed(_ item: AVPlayerItem?, code: Int, busy: Bool = false) {
         guard playing, let item, item === player.currentItem, item !== lastFailed else { return }
         lastFailed = item
         watchdog?.cancel() // a failed item that still reports "waiting" mustn't count again
-        switch policy.onError() {
+        switch policy.onError(busy: busy) {
         case .reloadNow:
             load()
         case .retry(let seconds):
