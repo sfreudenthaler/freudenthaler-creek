@@ -188,6 +188,8 @@ It makes `tvos/build-mac/BonairTV-<version>.dmg` (about 2 MB) to send by AirDrop
 
 It isn't notarized (that needs a paid developer account), so the first time it's opened macOS may say it can't check it for malicious software. The fix, which is also in a note inside the DMG: click **Done**, open **System Settings → Privacy & Security**, click **Open Anyway** next to BonairTV, and enter the Mac's password. After that it opens normally, and it doesn't expire.
 
+The app in the DMG is signed anonymously, because your own certificate would show your Apple ID email to anyone who downloads it. The cost: after an update, macOS may ask for the Mac's password so the new version can read the saved account. Choose **Always Allow**.
+
 Each Mac signs in with its own account. Check your provider's limits before sharing one: many allow only so many connections or IP addresses.
 
 ### Keyboard and trackpad
@@ -216,3 +218,7 @@ The unit tests run on the Mac too. Mac UI tests need `python3 tools/fake_xtream.
 xcodebuild test -project tvos/BonairTV.xcodeproj -scheme BonairTV -destination 'platform=macOS' -only-testing:BonairTVTests
 xcodebuild test -project tvos/BonairTV.xcodeproj -scheme BonairTV -destination 'platform=macOS' -only-testing:BonairTVUITests
 ```
+
+## License
+
+[CC BY-NC-SA 4.0](LICENSE). You can use, change and share BonairTV for noncommercial purposes, as long as you give credit and share any changed version under the same license.
