@@ -11,8 +11,8 @@ android {
         applicationId = "com.sfreudenthaler.creek"
         minSdk = 25 // Fire OS 6+ (Fire TV Stick 4K 1st gen, 2018)
         targetSdk = 34
-        versionCode = 8
-        versionName = "1.4.1"
+        versionCode = 9
+        versionName = "1.4.2"
     }
 
     buildTypes {
