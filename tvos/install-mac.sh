@@ -44,6 +44,16 @@ fi
 if $dmg; then
     version=$(defaults read "$PWD/$app/Contents/Info" CFBundleShortVersionString)
     ditto "$app" "$stage/BonairTV.app"
+    # This copy may be published, so take out what identifies you: debug symbols hold paths in your home folder, and the
+    # team certificate carries your Apple ID email.
+    strip -S -x "$stage/BonairTV.app/Contents/MacOS/BonairTV" 2> "$log" || { cat "$log" >&2; exit 1; }
+    codesign --force --sign - "$stage/BonairTV.app" 2> "$log" || { cat "$log" >&2; exit 1; }
+    signature=$(codesign -dvv "$stage/BonairTV.app" 2>&1)
+    if ! grep -q '^Signature=adhoc' <<< "$signature" || grep -q '^Authority=' <<< "$signature" ||
+        grep -rqaF "$HOME/" "$stage/BonairTV.app"; then
+        echo "The DMG's app still carries your signature or home folder path. Not making it." >&2
+        exit 1
+    fi
     ln -s /Applications "$stage/Applications"
     cat > "$stage/If macOS won't open it.txt" <<'TXT'
 To install, drag BonairTV onto Applications. It needs macOS 15 or later.
