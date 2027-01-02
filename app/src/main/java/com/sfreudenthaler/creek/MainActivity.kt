@@ -94,6 +94,10 @@ private sealed interface Screen {
     data object Multi : Screen
     data class Pick(val tile: Int) : Screen
     data object Settings : Screen
+    data object OnDemand : Screen
+    data class Folder(val kind: VodKind, val category: Category) : Screen
+    data class TitleDetails(val title: Title) : Screen
+    data class VodPlayer(val items: List<Playable>, val index: Int, val startMs: Long) : Screen
 }
 
 @Composable
@@ -149,6 +153,7 @@ private fun Root(app: App, finish: () -> Unit) {
                     onPlay = { list, i -> push(Screen.Player(list, i)) },
                     onMulti = { push(Screen.Multi) },
                     onSettings = { push(Screen.Settings) },
+                    onOnDemand = { push(Screen.OnDemand) },
                 )
             }
         }
@@ -182,9 +187,29 @@ private fun Root(app: App, finish: () -> Unit) {
         Screen.Settings -> SettingsScreen(app, onBack = pop, onSignedOut = {
             saved.removeState("guide")
             saved.removeState("pick")
+            saved.removeState("ondemand")
             loadError = null
             reset(Screen.Login)
         })
+
+        // On Demand's place (tab, scroll, focused poster) is kept the same way as the guide's.
+        Screen.OnDemand -> saved.SaveableStateProvider("ondemand") {
+            OnDemandScreen(
+                app,
+                onOpen = { push(Screen.TitleDetails(it)) },
+                onFolder = { kind, c -> push(Screen.Folder(kind, c)) },
+                onIndex = { scope.launch { app.refreshTitles() } }, // Root's scope: it carries on behind the player
+                onBack = pop,
+            )
+        }
+
+        is Screen.Folder -> saved.SaveableStateProvider("folder:${s.kind}:${s.category.id}") {
+            FolderScreen(app, s.kind, s.category, onOpen = { push(Screen.TitleDetails(it)) })
+        }
+
+        is Screen.TitleDetails -> TitleScreen(app, s.title, onPlay = { items, i, ms -> push(Screen.VodPlayer(items, i, ms)) })
+
+        is Screen.VodPlayer -> VodPlayerScreen(app, s.items, s.index, s.startMs, onBack = pop)
     }
 }
 
@@ -246,7 +271,7 @@ private fun LoadError(app: App, message: String, retryable: Boolean, onRetry: ()
 }
 
 @Composable
-private fun Spinner() {
+internal fun Spinner() {
     val color = MaterialTheme.colorScheme.primary
     val angle = rememberInfiniteTransition(label = "spinner")
         .animateFloat(0f, 360f, infiniteRepeatable(tween(1000, easing = LinearEasing)), label = "angle")

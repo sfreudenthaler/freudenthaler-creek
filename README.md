@@ -1,6 +1,6 @@
 # BonairTV
 
-An Xtream Codes IPTV client for Amazon Fire TV and Apple TV. It has live TV, an EPG guide, and multi-view (2×2 quad, or picture-in-picture). There's no store listing and no DVR. The Fire TV app is a sideloaded APK; the Apple TV app is installed from a Mac (see [Apple TV](#apple-tv)), which can also run it as a Mac app (see [Mac](#mac)).
+An Xtream Codes IPTV client for Amazon Fire TV and Apple TV. It has live TV, an EPG guide, multi-view (2×2 quad, or picture-in-picture), and movies and shows on demand (Fire TV and Android TV only). There's no store listing and no DVR. The Fire TV app is a sideloaded APK; the Apple TV app is installed from a Mac (see [Apple TV](#apple-tv)), which can also run it as a Mac app (see [Mac](#mac)).
 
 [docs/spec.md](docs/spec.md) covers the design. The research behind it is in [docs/research/](docs/research/).
 
@@ -41,7 +41,7 @@ Run the unit tests with:
 
 ## Test without a real server
 
-`tools/fake_xtream.py` is a fake Xtream panel. It serves 40 channels, a generated guide, and streams that redirect to public HLS test videos. The login is `demo` / `demo`.
+`tools/fake_xtream.py` is a fake Xtream panel. It serves 40 channels, a generated guide, 60,000 movies, 6,000 series, and streams that redirect to public test videos. The login is `demo` / `demo`.
 
 1. Start the fake server:
 
@@ -104,12 +104,16 @@ Most Android TV remotes (Bell Fibe, Google TV, Shield) have no ☰ button. Hold 
 | Multi-view | D-pad | Move focus; the focused tile plays sound |
 | Multi-view | OK | Watch the focused tile full screen, or pick a channel for an empty tile |
 | Multi-view | ☰ or hold OK | Change channel, remove, switch Quad/PiP, or swap (PiP only) |
+| On Demand | Left from a row's first poster | "See all" for that folder |
+| On Demand | ☰ or hold OK on a Continue watching poster | Remove it from the row |
+| Movie or episode | OK | Show the controls: pause, seek, subtitles, audio track, next episode |
 | Anywhere | Back | Go back |
 
 ## Apple TV
 
 The Apple TV app lives in [tvos/](tvos/). It has the same screens and features as the Fire TV app, with these differences:
 
+- **No On Demand yet.** Apple's player can't open MKV, a common movie format.
 - **HLS only.** Apple's player can't play raw `.ts`, so there's no Stream format setting. If a stream fails it reloads once, then retries with backoff.
 - **Per Apple TV.** The account, favorites and recents are stored on each Apple TV. Syncing them would need iCloud, which needs a paid developer account.
 - **Allow invalid certificates** covers sign-in, the guide and logos. Video always checks certificates.

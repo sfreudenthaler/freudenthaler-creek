@@ -1,6 +1,9 @@
 package com.sfreudenthaler.creek
 
+import android.util.JsonReader
+import android.util.JsonToken
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
@@ -10,6 +13,7 @@ import okhttp3.ResponseBody
 import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
+import java.io.EOFException
 import java.io.IOException
 import java.net.SocketTimeoutException
 import java.net.UnknownHostException
@@ -96,8 +100,42 @@ fun normalizeServer(input: String): String {
 class Xtream(val account: Account, private val http: OkHttpClient) {
     /** Throws XtreamException: invalid credentials, expired, "Account <status>", network or TLS. */
     suspend fun login(): AccountInfo = api(null) { parseAccountInfo(it, System.currentTimeMillis()) }
-    suspend fun categories(): List<Category> = api("get_live_categories", ::parseCategories)
-    suspend fun channels(): List<Channel> = api("get_live_streams", ::parseChannels)
+    suspend fun categories(): List<Category> = api("get_live_categories", parse = ::parseCategories)
+    suspend fun channels(): List<Channel> = api("get_live_streams", parse = ::parseChannels)
+
+    suspend fun vodCategories(kind: VodKind): List<Category> = api(kind.categories, parse = ::parseCategories)
+    suspend fun movieDetails(id: Int): Details = api("get_vod_info", mapOf("vod_id" to "$id"), ::parseMovieDetails)
+    suspend fun seriesDetails(id: Int): Details = api("get_series_info", mapOf("series_id" to "$id"), ::parseSeriesDetails)
+
+    /**
+     * Streams the titles of [categoryId] (null = all of them) to [each] on Dispatchers.IO, and hangs up after [limit].
+     * A whole library can be 100k+ titles, tens of MB of JSON, so it never sits in memory as one string.
+     */
+    suspend fun titles(kind: VodKind, categoryId: String?, limit: Int = Int.MAX_VALUE, each: (Title) -> Unit): Unit = withContext(Dispatchers.IO) {
+        // Panels build big lists slowly, like xmltv.php.
+        val slow = http.newBuilder().readTimeout(120, TimeUnit.SECONDS).build()
+        fetch(slow, apiUrl(kind.titles, if (categoryId == null) emptyMap() else mapOf("category_id" to categoryId))) { body ->
+            val r = JsonReader(body.charStream()).apply { isLenient = true }
+            // Same leniency as jsonArray(): {}, false, HTML or a blank body is an empty list.
+            val first = try { r.peek() } catch (e: EOFException) { null }
+            if (first != JsonToken.BEGIN_ARRAY) return@fetch
+            r.beginArray()
+            var n = 0
+            while (n < limit && r.hasNext()) {
+                ensureActive()
+                if (r.peek() != JsonToken.BEGIN_OBJECT) { r.skipValue(); continue }
+                parseTitle(kind, r.flatObject())?.let { each(it); n++ }
+            }
+        }
+    }
+
+    /** [id] is a movie's id or an episode's id. */
+    fun vodUrl(kind: VodKind, id: Int, ext: String): String = base().newBuilder()
+        .addPathSegment(kind.path)
+        .addPathSegment(account.username)
+        .addPathSegment(account.password)
+        .addPathSegment("$id.$ext")
+        .build().toString()
 
     /** [ext] is "m3u8" or "ts". */
     fun streamUrl(channel: Channel, ext: String): String = base().newBuilder()
@@ -116,15 +154,18 @@ class Xtream(val account: Account, private val http: OkHttpClient) {
     private fun base(): HttpUrl = account.server.toHttpUrlOrNull() ?: throw XtreamException("Invalid server URL")
 
     // Parsing runs on IO too: channel lists can be 10k+ entries.
-    private suspend fun <T> api(action: String?, parse: (String) -> T): T = withContext(Dispatchers.IO) {
-        val url = base().newBuilder()
-            .addPathSegment("player_api.php")
-            .addQueryParameter("username", account.username)
-            .addQueryParameter("password", account.password)
-            .apply { if (action != null) addQueryParameter("action", action) }
-            .build()
-        parse(fetch(http, url) { it.string() })
-    }
+    private suspend fun <T> api(action: String?, params: Map<String, String> = emptyMap(), parse: (String) -> T): T =
+        withContext(Dispatchers.IO) { parse(fetch(http, apiUrl(action, params)) { it.string() }) }
+
+    private fun apiUrl(action: String?, params: Map<String, String> = emptyMap()): HttpUrl = base().newBuilder()
+        .addPathSegment("player_api.php")
+        .addQueryParameter("username", account.username)
+        .addQueryParameter("password", account.password)
+        .apply {
+            if (action != null) addQueryParameter("action", action)
+            params.forEach { (k, v) -> addQueryParameter(k, v) }
+        }
+        .build()
 }
 
 /**
@@ -220,7 +261,7 @@ private fun jsonArray(body: String): JSONArray = try {
 }
 
 /** String or number as a trimmed string; null for missing, JSON null, "" or "null". */
-private fun JSONObject.str(key: String): String? {
+internal fun JSONObject.str(key: String): String? {
     val v = opt(key)
     if (v == null || v == JSONObject.NULL) return null
     val s = v.toString().trim()
@@ -232,7 +273,19 @@ private fun JSONObject.str(key: String): String? {
  * optInt gives Int.MAX_VALUE on Android and wrapped digits on the JVM tests' org.json. Mirrors Apple's `int`,
  * except that Apple's Int is 64-bit, so values between 2^31 and 2^63 fall back only here.
  */
-private fun JSONObject.int(key: String, fallback: Int): Int {
+internal fun JSONObject.int(key: String, fallback: Int): Int {
     val s = str(key) ?: return fallback
     return s.toIntOrNull() ?: s.toDoubleOrNull()?.takeIf { it >= Int.MIN_VALUE && it <= Int.MAX_VALUE }?.toInt() ?: fallback
+}
+
+/** Reads an object's strings and numbers, skipping nested values. */
+private fun JsonReader.flatObject(): JSONObject {
+    val o = JSONObject()
+    beginObject()
+    while (hasNext()) {
+        val k = nextName()
+        if (peek() == JsonToken.STRING || peek() == JsonToken.NUMBER) o.put(k, nextString()) else skipValue()
+    }
+    endObject()
+    return o
 }
