@@ -95,6 +95,7 @@ private val HEADER_H = 132.dp
 // Rail keys. Categories are "cat:<id>".
 private const val SETTINGS = "settings"
 private const val SEARCH = "search"
+private const val ON_DEMAND = "ondemand"
 private const val MULTI = "multi"
 private const val FAV = "fav"
 private const val RECENT = "recent"
@@ -107,10 +108,10 @@ private class Cell(val start: Long, val end: Long, val p: Programme?)
 private class Loaded(val progs: Map<String, List<Programme>>, val to: Long)
 
 /**
- * Home screen: a rail (Settings, Search, Multi-view, Favorites, Recents, All, categories), a detail header and the EPG grid.
+ * Home screen: a rail (Settings, Search, On Demand, Multi-view, Favorites, Recents, All, categories), a detail header and the EPG grid.
  * Normal mode: OK calls [onPlay] with the current category as the zap list. The ☰ menu has Favorite and Add to multi-view
- * (app.addToMulti, then [onMulti]). The rail's Multi-view item calls [onMulti] and Settings calls [onSettings].
- * Pick mode: OK calls [onPick]. The ☰ menu and the Settings/Multi-view rail items are hidden, and Back calls [onBack].
+ * (app.addToMulti, then [onMulti]). The rail's Multi-view, Settings and On Demand items call [onMulti], [onSettings] and [onOnDemand].
+ * Pick mode: OK calls [onPick]. The ☰ menu and the Settings/On Demand/Multi-view rail items are hidden, and Back calls [onBack].
  */
 @Composable
 fun GuideScreen(
@@ -118,6 +119,7 @@ fun GuideScreen(
     onPlay: (zapList: List<Channel>, index: Int) -> Unit,
     onMulti: () -> Unit,
     onSettings: () -> Unit,
+    onOnDemand: () -> Unit = {},
     pickMode: Boolean = false,
     onPick: (Channel) -> Unit = {},
     onBack: () -> Unit = {},
@@ -184,6 +186,7 @@ fun GuideScreen(
         buildList {
             if (!pickMode) add(SETTINGS to "Settings")
             add(SEARCH to "Search")
+            if (!pickMode) add(ON_DEMAND to "On Demand")
             if (!pickMode) add(MULTI to "Multi-view")
             add(FAV to "Favorites")
             add(RECENT to "Recents")
@@ -334,12 +337,13 @@ fun GuideScreen(
                 verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
                 items(rail) { (key, label) ->
-                    val action = key == SETTINGS || key == MULTI
+                    val action = key == SETTINGS || key == ON_DEMAND || key == MULTI
                     ListItem(
                         selected = key == catKey,
                         onClick = {
                             when (key) {
                                 SETTINGS -> onSettings()
+                                ON_DEMAND -> onOnDemand()
                                 MULTI -> onMulti()
                                 SEARCH -> { select(key); runCatching { searchFocus.requestFocus() }; keyboard?.show() }
                                 else -> { select(key); runCatching { gridFocus.requestFocus() } }
@@ -572,13 +576,19 @@ private fun ProgCell(x: Dp, w: Dp, label: String, bg: Color, fg: Color) {
 }
 
 @Composable
-private fun SearchField(query: String, onChange: (String) -> Unit, focus: FocusRequester, onDone: () -> Unit) {
+internal fun SearchField(
+    query: String,
+    onChange: (String) -> Unit,
+    focus: FocusRequester,
+    hint: String = "Channel or show — press OK to type",
+    onDone: () -> Unit,
+) {
     val keyboard = LocalSoftwareKeyboardController.current
     val focusManager = LocalFocusManager.current
     val colors = MaterialTheme.colorScheme
     val shape = RoundedCornerShape(8.dp)
     var focused by remember { mutableStateOf(false) }
-    Column(Modifier.fillMaxSize().padding(end = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(Modifier.fillMaxWidth().padding(end = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text("Search", style = MaterialTheme.typography.titleLarge)
         BasicTextField(
             value = query,
@@ -610,7 +620,7 @@ private fun SearchField(query: String, onChange: (String) -> Unit, focus: FocusR
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search, autoCorrectEnabled = false, showKeyboardOnFocus = false),
             keyboardActions = KeyboardActions(onSearch = { onDone() }, onDone = { onDone() }),
             decorationBox = { inner ->
-                if (query.isEmpty()) Text("Channel or show — press OK to type", fontSize = 18.sp, color = colors.onSurfaceVariant)
+                if (query.isEmpty()) Text(hint, fontSize = 18.sp, color = colors.onSurfaceVariant)
                 inner()
             },
         )

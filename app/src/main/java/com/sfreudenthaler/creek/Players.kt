@@ -48,10 +48,19 @@ internal fun loadRetryDelayMs(httpCode: Int?, errorCount: Int, normal: Long): Lo
 
 /** The minimum retry count can't depend on the error, so it's the larger one; [loadRetryDelayMs] ends the others sooner. */
 @OptIn(UnstableApi::class)
-private object LoadRetryPolicy : DefaultLoadErrorHandlingPolicy(BUSY_RETRIES) {
-    override fun getRetryDelayMsFor(info: LoadErrorHandlingPolicy.LoadErrorInfo) = loadRetryDelayMs(
-        (info.exception as? HttpDataSource.InvalidResponseCodeException)?.responseCode, info.errorCount, super.getRetryDelayMsFor(info),
-    )
+internal open class LoadRetryPolicy : DefaultLoadErrorHandlingPolicy(BUSY_RETRIES) {
+    protected fun httpCode(info: LoadErrorHandlingPolicy.LoadErrorInfo): Int? =
+        (info.exception as? HttpDataSource.InvalidResponseCodeException)?.responseCode
+
+    override fun getRetryDelayMsFor(info: LoadErrorHandlingPolicy.LoadErrorInfo) =
+        loadRetryDelayMs(httpCode(info), info.errorCount, super.getRetryDelayMsFor(info))
+}
+
+/** For a movie or episode, a 4xx (a file the panel lists but doesn't have) is final: say so now, not after 20 s of black. */
+@OptIn(UnstableApi::class)
+internal class VodRetryPolicy : LoadRetryPolicy() {
+    override fun getRetryDelayMsFor(info: LoadErrorHandlingPolicy.LoadErrorInfo) =
+        if (httpCode(info) in 400..499) C.TIME_UNSET else super.getRetryDelayMsFor(info)
 }
 
 /**
@@ -76,7 +85,7 @@ class LivePlayer(context: Context, http: OkHttpClient, multi: Boolean = false, p
             DefaultMediaSourceFactory(OkHttpDataSource.Factory(http))
                 // Load retries inside Media3 before an error reaches our own backoff below.
                 // ponytail: 4xx (e.g. over the connection limit) retries too; fail fast on it once we see how the panel reports that.
-                .setLoadErrorHandlingPolicy(LoadRetryPolicy)
+                .setLoadErrorHandlingPolicy(LoadRetryPolicy())
         )
         .apply {
             if (multi) setLoadControl(DefaultLoadControl.Builder().setBufferDurationsMs(5_000, 15_000, 1_000, 2_000).build())

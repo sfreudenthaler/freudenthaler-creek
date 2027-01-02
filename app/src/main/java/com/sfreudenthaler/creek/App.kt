@@ -19,6 +19,7 @@ enum class MultiLayout { QUAD, PIP }
 class App(context: Context) {
     val store = Store(context)
     val epg = Epg(context)
+    val vod = Vod(context)
 
     var http: OkHttpClient = Http.client(store.insecureTls)
         private set
@@ -105,6 +106,12 @@ class App(context: Context) {
         }
     }
 
+    /** Refreshes the On Demand search index when it's older than a day. Failures land in [Vod.indexError]. */
+    suspend fun refreshTitles() {
+        val x = xtream ?: return
+        vod.refreshIndex(x) { xtream?.account == x.account }
+    }
+
     fun signOut() {
         store.account = null
         xtream = null
@@ -113,6 +120,7 @@ class App(context: Context) {
         channels = emptyList()
         for (i in tiles.indices) tiles[i] = null
         epg.clear()
+        vod.clear()
         epgVersion++
     }
 

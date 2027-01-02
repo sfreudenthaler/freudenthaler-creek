@@ -1,6 +1,6 @@
 # BonairTV: spec
 
-A client for an Xtream Codes server, for Android TV and Apple devices. It covers live TV, an EPG guide, and multi-view (2×2 quad or picture-in-picture). There is no DVR or catch-up.
+A client for an Xtream Codes server, for Android TV and Apple devices. It covers live TV, an EPG guide, multi-view (2×2 quad or picture-in-picture), and movies and shows on demand (Android only for now). There is no DVR or catch-up.
 
 This spec defines behaviour for **both codebases**. A feature PR updates it, along with both apps or a note on why one doesn't need it (see the PR template). Research behind the decisions is in [research/xtream.md](research/xtream.md) and [research/firetv.md](research/firetv.md). The Apple port's own decisions are in [superpowers/specs/2026-11-07-tvos-port-design.md](superpowers/specs/2026-11-07-tvos-port-design.md).
 
@@ -18,6 +18,7 @@ Both talk to the same panel and are tested against the same fake panel (`tools/f
 | | Android TV | Apple |
 |---|---|---|
 | Playback | Media3. Settings → Stream format: Auto (HLS, falling back to TS once), HLS or TS. A 503 is retried every 0.5 s up to 20 times before the fallback and backoff | AVFoundation, HLS only, so there's no Stream format setting. A 503 is retried every 0.5 s up to 20 times; otherwise a failed stream reloads once, then retries with backoff |
+| On Demand | Yes | Not yet. AVFoundation can't open MKV, a common movie format, so it needs another player or an MP4-only version |
 | ☰ menu | The ☰ button; on remotes without one (Bell), hold OK | Siri Remote: hold the clickpad, or press Play/Pause. Mac: Space or right-click |
 | Moving and selecting | D-pad and OK. CH+ / CH− zap in the player | Siri Remote clickpad or swipes. Mac: arrow keys, two-finger scroll, Return or a click |
 | Back | Back | Back. Mac: Esc, or ‹ Back in the title bar |
@@ -68,7 +69,7 @@ Most Android TV remotes (e.g. Bell Fibe) have no ☰, so **holding OK** opens th
 - On failure, it shows the server's reason: bad credentials, expired, banned, network, or TLS.
 
 ### Guide (home screen)
-- **Left rail:** Settings, Search, Favorites, Recents, All, then server categories.
+- **Left rail:** Settings, Search, On Demand (Android), Multi-view, Favorites, Recents, All, then server categories.
 - **Detail header** for the focused programme: title, time range and description.
 - **Grid:**
   - A channel column (logo, name) and a timeline in 30-minute slots, with about 2.5 hours visible.
@@ -118,6 +119,18 @@ Most Android TV remotes (e.g. Bell Fibe) have no ☰, so **holding OK** opens th
   - ☰ → Add to multi-view (from the guide or player): sets `layout=QUAD`, puts the channel in the first empty playable tile (or replaces the last one), then shows multi-view.
 - **Switching screens:** release every player before starting the next screen's players. Lingering connections count against the 4-stream limit.
 
+### On Demand (Android)
+A separate area with its own look (posters, warm colours), opened from the rail. It has no favorites, picture-in-picture or multi-view.
+
+- **Tabs:** Movies, Shows and Search. Back goes up to the tabs, then to the guide.
+- **Movies and Shows:** one row of posters per provider category, in the provider's order. "Netflix" and similar folders are simply the provider's categories.
+  - A row loads when it scrolls into view and stays there 250 ms, and reads only the first 20 titles. "See all", left of the first poster, opens the whole category as a grid.
+  - **Continue watching** is the first row once something is part-watched. ☰ or hold OK removes a title.
+- **Search:** movies, shows and folder names containing every word typed, in any order, ignoring case, accents and punctuation (2+ characters).
+- **Title page:** year, length, rating, genre and plot, then Play, or Resume and Start over. A series adds seasons and episodes, with progress on each, and offers the next episode to watch.
+- **Player:** Media3's own controls (seek, ±10 s, subtitles, audio track, speed, previous and next episode). Episodes play on one after another. Back hides the controls, then leaves. Leaving the app stops the stream; coming back, it's paused at the same spot.
+- **Progress** is saved every 10 s and on leaving. 95% counts as finished. Sign-out clears it, because ids differ between providers.
+
 ### Settings
 - Account status, expiry date, and connections (active/max).
 - Stream format: Auto, HLS or TS (Android only; Apple plays HLS).
@@ -144,6 +157,10 @@ All requests go to `{server}/player_api.php?username=&password=[&action=]`.
 - **Stream URL:** `{server}/live/{user}/{pass}/{stream_id}.{m3u8|ts}`, with the user and password URL-encoded. Apple always uses `m3u8` (see [Platform differences](#platform-differences)).
   - Android: Auto mode tries `m3u8` first and falls back to `ts` once on a source error.
   - Android: if `allowed_output_formats` doesn't list `m3u8`, Auto uses `ts`. Apple refuses the sign-in instead, because it can't play `ts`.
+- **On Demand:** `get_vod_categories` / `get_series_categories`, `get_vod_streams` / `get_series` (with `category_id` for one category), `get_vod_info&vod_id=` and `get_series_info&series_id=`.
+  - Streams are at `{server}/movie/{user}/{pass}/{stream_id}.{container_extension}` and `{server}/series/{user}/{pass}/{episode id}.{container_extension}`. A missing extension means `mp4`.
+  - Libraries can pass 100,000 titles, so lists are parsed as a stream, never as one string.
+  - Xtream has no search call. Opening Search copies all names into `titles.db`, at most once a day, in batches of 1,000, so the first run is searchable while it fills. Progress is in `watch.db`, a separate file so that saving it never waits for the index.
 - **Guide:** `xmltv.php` is at `{server}/xmltv.php?username=&password=`.
 - **Server errors (5xx):** each request (API and guide) is tried up to 8 times, 0.5 s apart, because an overloaded panel turns away most requests but not all. If loading channels still fails, the error screen offers an Auto-retry toggle (off by default, remembered) that retries every 30 s. Retry stays.
 - **User agent:** the constant `BonairTV/0.1`. Make it configurable only if the panel rejects it.
@@ -186,6 +203,9 @@ The two apps have the same files, by role.
 | Login form | `LoginScreen.kt` | `LoginScreen.swift` |
 | Rail, EPG grid, search, pick mode | `GuideScreen.kt` | `GuideScreen.swift` |
 | Shared `ActionMenu`, remote input, theme helpers | `Ui.kt` | `Ui.swift` |
+| On Demand data: parsing, search index, watch progress | `Vod.kt` | — |
+| On Demand home, search, category grid, title page | `OnDemandScreen.kt` | — |
+| Movie and episode player | `VodPlayerScreen.kt` | — |
 | Settings screen | `SettingsScreen.kt` | `SettingsScreen.swift` |
 
 **Tests:**

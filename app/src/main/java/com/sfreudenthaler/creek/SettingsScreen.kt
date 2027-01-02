@@ -106,7 +106,7 @@ fun SettingsScreen(app: App, onBack: () -> Unit, onSignedOut: () -> Unit) {
                         else -> "Never refreshed"
                     },
                 ) { activityScope.launch { app.refreshEpg(force = true) } }
-                SettingRow("Sign out", "Removes the account and guide from this device", Modifier.focusRequester(signOutRow)) {
+                SettingRow("Sign out", "Removes the account, guide and watch progress from this device", Modifier.focusRequester(signOutRow)) {
                     confirmedOnce = true
                     confirm = true
                 }
